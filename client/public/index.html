@@ -236,6 +236,7 @@
       display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
     }
     .inv-item:hover { border-color: var(--go); }
+    .inv-item.usable { border-color: var(--go); }
     .inv-item-name { font-family: Georgia, serif; font-size: 18px; line-height: 1.2; }
     .inv-item-type { font-size: 14px; text-transform: capitalize; color: var(--soft); }
     .inv-item-type.item { color: var(--item); }
@@ -385,13 +386,13 @@
     }
 
     /* ══ POP-UPS ══ every one is a dimmed backdrop with a .sheet in the middle */
-    .card-modal, .item-modal, .event-modal, .seq-modal, .roll-modal, .haunt-overlay {
+    .card-modal, .item-modal, .event-modal, .seq-modal, .hold-modal, .roll-modal, .haunt-overlay {
       display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .78);
       align-items: center; justify-content: center; padding: 16px;
     }
-    .card-modal.visible, .item-modal.visible, .event-modal.visible, .seq-modal.visible, .roll-modal.visible, .haunt-overlay.visible { display: flex; }
+    .card-modal.visible, .item-modal.visible, .event-modal.visible, .seq-modal.visible, .hold-modal.visible, .roll-modal.visible, .haunt-overlay.visible { display: flex; }
     .card-modal { z-index: 50; } .event-modal { z-index: 60; } .seq-modal { z-index: 70; }
-    .item-modal { z-index: 40; } .roll-modal { z-index: 90; } .haunt-overlay { z-index: 100; }
+    .item-modal { z-index: 40; } .hold-modal { z-index: 80; } .roll-modal { z-index: 90; } .haunt-overlay { z-index: 100; }
     .sheet {
       width: 100%; max-width: 440px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
       display: flex; flex-direction: column; gap: 14px; padding: 22px 24px;
@@ -410,7 +411,7 @@
     .event-choice-btn, .discard-item-btn { font-weight: 400; text-align: left; }
     .event-choice-btn:hover { border-color: var(--go); }
     .discard-item-btn:hover, .btn-damage-stat:hover { border-color: #ff9a8c; }
-    .btn-resolve:disabled, .seq-btn:disabled, .event-roll-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-resolve:disabled, .seq-btn:disabled, .event-roll-btn:disabled, .hold-use:disabled { opacity: .4; cursor: not-allowed; }
     .btn-resolve-item  { background: var(--item); }
     .btn-resolve-event { background: var(--event); }
     .btn-resolve-omen  { background: var(--omen); }
@@ -426,6 +427,17 @@
     .card-flavor { font-size: 15px; color: var(--soft); font-family: Georgia, serif; font-style: italic; }
     .card-flavor:empty { display: none; }
     .card-rules  { white-space: pre-wrap; }
+    .item-use { display: flex; flex-direction: column; gap: 8px; }
+    .item-use:empty { display: none; }
+    .item-use-note { font-size: 15px; color: var(--soft); }
+    .item-use small { display: block; font-size: 14px; font-weight: 400; }
+    .boost-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 8px; }
+    .boost-numbers button { text-align: center; }
+    .hold-total { text-align: center; font-size: 40px; font-weight: 700; color: var(--bright); }
+    .hold-dice { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    .hold-die { width: 52px; height: 52px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--bright); font-size: 22px; font-weight: 700; cursor: pointer; }
+    .hold-die[aria-pressed="true"] { border-color: var(--go); color: var(--go-text); }
+    .boost-note { text-align: center; color: var(--go-text); }
     .card-others-note { font-size: 14px; color: var(--soft); text-align: center; }
 
     /* Damage, and who everyone is waiting for (both sit with the turn buttons) */
@@ -639,6 +651,11 @@
   <div class="sheet seq-sheet" id="seq-sheet"></div>
 </div>
 
+<!-- Reroll modal — dice just rolled, with items that can still change them -->
+<div class="hold-modal" id="hold-modal">
+  <div class="sheet" id="hold-sheet"></div>
+</div>
+
 <!-- Event interaction modal — roll, choice, or item discard -->
 <div class="event-modal" id="event-modal">
   <div class="sheet event-sheet" id="event-sheet">
@@ -668,7 +685,8 @@
     <div class="card-name" id="item-modal-name"></div>
     <div class="card-flavor" id="item-modal-flavor"></div>
     <div class="card-rules" id="item-modal-rules"></div>
-    <button class="seq-btn" id="btn-item-close">Close</button>
+    <div class="item-use" id="item-use"></div>
+    <button class="event-choice-btn" id="btn-item-close" style="text-align:center">Close</button>
   </div>
 </div>
 
@@ -1177,6 +1195,7 @@ function renderHUD(state) {
 
   // Show/hide event interaction modal
   showEventModal(state);
+  showHeldRoll(me);
 
   // Card modal — show to active player when card is pending
   const modal = document.getElementById('card-modal');
@@ -1185,6 +1204,8 @@ function renderHUD(state) {
   } else if (!state.pendingCard) {
     modal.classList.remove('visible');
   }
+
+  offerBoosts(me);
 
   // Compact indicator for non-active players
   if (state.pendingCard && !isMyTurn) {
@@ -1609,6 +1630,8 @@ function showRollResult(state) {
 // ── Sequence helpers ──────────────────────────────────────────────────────────────
 // Dice counts come from the server, which knows about Drip, Smoke and Blessing
 const diceText = (dice, note) => `${dice ?? '?'} ${dice === 1 ? 'die' : 'dice'}${note ? `: ${escHtml(note)}` : ''}`;
+// The dice for the roll this explorer is being asked to make, including the Candle and Idol
+const rollDiceText = (player, stat) => player?.owedRoll?.stat === stat ? diceText(player.owedRoll.dice, player.owedRoll.note) : traitDiceText(player, stat);
 const traitDiceText = (player, stat) => { const d = player?.traitDice?.[stat]; return diceText(d?.dice, d?.note); };
 const STUCK_ICONS = { webs: '🕸', debris: '🪨' };
 const stuckTitle  = (s) => `${cap(s.text)}. Failed attempts to free: ${s.fails} of 3.`;
@@ -1680,7 +1703,7 @@ function showSequenceModal(state) {
       sheet.innerHTML = `
         <div class="seq-icon">🎲</div>
         <div class="seq-title">Roll Speed</div>
-        <div class="seq-body">Rolling ${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'speed')} — need <strong>5 or higher</strong>.</div>
+        <div class="seq-body">Rolling ${rollDiceText(state.players.find(p=>p.id===seq.playerId), 'speed')} — need <strong>5 or higher</strong>.</div>
         ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
@@ -1697,7 +1720,7 @@ function showSequenceModal(state) {
       sheet.innerHTML = `
         <div class="seq-icon">${passed ? '✅' : '💀'}</div>
         <div class="${passed ? 'seq-result-good' : 'seq-result-bad'}">${r?.total ?? '?'} — ${passed ? 'SAFE' : 'FAILED'}</div>
-        <div class="seq-dice">(${(r?.rolls || []).join(', ')})</div>
+        <div class="seq-dice">(${rollsText(r)})</div>
         <div class="seq-body">${passed ? 'You catch yourself — the floor holds!' : 'The floor gives way beneath you…'}</div>
         ${isMe ? `<button class="seq-btn ${passed ? '' : 'seq-btn-danger'}" id="seq-next-btn">${passed ? 'Continue →' : 'Fall to Basement →'}</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
       if (isMe) {
@@ -1742,7 +1765,7 @@ function showSequenceModal(state) {
         <div class="seq-body">${isBarrier
           ? `To reach the far side you must roll <strong>${statName} ${seq.target}+</strong>. Fail and your movement ends.`
           : `To get out you must roll <strong>${statName} ${seq.target}+</strong>, or lose 1 ${cap(seq.lose)}. You keep moving either way.`}</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll ${statName} (${traitDiceText(me, seq.stat)})</button>` : waiting}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll ${statName} (${rollDiceText(me, seq.stat)})</button>` : waiting}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1754,7 +1777,7 @@ function showSequenceModal(state) {
       sheet.innerHTML = `
         <div class="seq-icon">${ok ? '✅' : (isBarrier ? '⛔' : '💢')}</div>
         <div class="${ok ? 'seq-result-good' : 'seq-result-bad'}">${r?.total ?? '?'} — ${ok ? 'SUCCESS' : 'FAILED'}</div>
-        <div class="seq-dice">(${(r?.rolls || []).join(', ')})</div>
+        <div class="seq-dice">(${rollsText(r)})</div>
         <div class="seq-body">${body}</div>
         ${isMe ? `<button class="seq-btn ${ok ? '' : 'seq-btn-danger'}" id="seq-next-btn">${isBarrier && !ok ? 'OK' : 'Continue →'}</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
       if (isMe) bindSeqButton();
@@ -1845,7 +1868,7 @@ function showSequenceModal(state) {
         <div class="seq-icon">⚔️</div>
         <div class="seq-title">${escHtml(seq.name)} attacks ${escHtml(def?.name)}!</div>
         <div class="seq-body">${escHtml(atk?.name)} rolls <strong>${seq.dice} dice</strong> for the attacker. Then ${escHtml(def?.name)} defends by rolling Might.</div>
-        ${isMe ? `<button class="seq-btn seq-btn-danger" id="seq-next-btn">Roll ${seq.dice} dice for ${escHtml(seq.name)}</button>` : waitLine}`;
+        ${isMe ? `<button class="seq-btn seq-btn-danger" id="seq-next-btn">Roll ${diceText(me.owedRoll?.dice ?? seq.dice, me.owedRoll?.note)} for ${escHtml(seq.name)}</button>` : waitLine}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1853,9 +1876,9 @@ function showSequenceModal(state) {
       sheet.innerHTML = `
         <div class="seq-icon">🛡️</div>
         <div class="seq-title">${escHtml(seq.name)} rolled ${seq.attackRoll?.total}</div>
-        <div class="seq-dice">(${(seq.attackRoll?.rolls || []).join(', ')})</div>
+        <div class="seq-dice">(${rollsText(seq.attackRoll)})</div>
         <div class="seq-body">${escHtml(def?.name)}, roll your Might to defend. If the attacker's total is higher, you take the difference as physical damage.</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${traitDiceText(me, 'might')})</button>` : waitLine}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${rollDiceText(me, 'might')})</button>` : waitLine}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1878,13 +1901,26 @@ function showSequenceModal(state) {
     return;
   }
 
+  // ── Music Box: resist it or lose the rest of your turn ─────────────────
+  if (seq.type === 'music_box') {
+    modal.classList.add('visible');
+    sheet.innerHTML = `
+      <div class="seq-icon">🎶</div>
+      <div class="seq-title">The Music Box is playing</div>
+      <div class="seq-body">Roll Sanity. With 3 or less, the music mesmerizes you and your turn ends.</div>
+      ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Sanity (${rollDiceText(me, 'sanity')})</button>`
+        : `<div class="seq-body">${escHtml(state.players.find(p => p.id === seq.playerId)?.name)} is rolling…</div>`}`;
+    if (isMe) bindSeqButton();
+    return;
+  }
+
   // ── Vault attempt ──────────────────────────────────────────────────────
   if (seq.type === 'vault_attempt') {
     modal.classList.add('visible');
     sheet.innerHTML = `
       <div class="seq-icon">🔒</div>
       <div class="seq-title">Opening the Vault</div>
-      <div class="seq-body">Rolling <strong>Knowledge (${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'knowledge')})</strong> — need <strong>6 or higher</strong>.</div>
+      <div class="seq-body">Rolling <strong>Knowledge (${rollDiceText(state.players.find(p=>p.id===seq.playerId), 'knowledge')})</strong> — need <strong>6 or higher</strong>.</div>
       ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Knowledge</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
     if (isMe) {
       document.getElementById('seq-next-btn').addEventListener('click', () => {
@@ -1948,6 +1984,7 @@ function showEventModal(state) {
       sheet.innerHTML = `
         <h3>🎲 ${per.cardName}</h3>
         <p>Roll your <strong>${per.stat || 'dice'}</strong> to resolve this event.</p>
+        ${per.progress ? `<p>${escHtml(per.progress)}</p>` : ''}
         <button class="event-roll-btn" id="evt-roll-btn">Roll ${statLabel}</button>`;
       document.getElementById('evt-roll-btn').addEventListener('click', () => {
         document.getElementById('evt-roll-btn').disabled = true;
@@ -1955,9 +1992,7 @@ function showEventModal(state) {
           if (!res.ok) {
             console.warn('Event roll failed:', res.error);
             document.getElementById('evt-roll-btn').disabled = false;
-          } else {
-            modal.classList.remove('visible');
-          }
+          }   // the game state closes this prompt or shows what's next
         });
       });
       modal.classList.add('visible');
@@ -1976,7 +2011,7 @@ function showEventModal(state) {
         const myResult = per.results[session.playerId];
         sheet.innerHTML = `
           <h3>✓ You rolled ${myResult?.total ?? '—'}</h3>
-          <div class="event-roll-dice">(${(myResult?.rolls || []).join(', ')})</div>
+          <div class="event-roll-dice">(${rollsText(myResult)})</div>
           <p class="group-roll-status">Waiting for ${waiting} more player${waiting!==1?'s':''}: ${waitNames}</p>`;
         modal.classList.add('visible');
         return;
@@ -1984,7 +2019,7 @@ function showEventModal(state) {
 
       if (needsMyRoll) {
         const statLabel = per.stat
-          ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${traitDiceText(me, per.stat)})`
+          ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${rollDiceText(me, per.stat)})`
           : diceText(per.dice);
         sheet.innerHTML = `
           <h3>🎲 ${per.cardName}</h3>
@@ -2028,7 +2063,7 @@ function showEventModal(state) {
     ).join('');
     sheet.innerHTML = `
       <h3>Choose</h3>
-      <p>${pc.prompt}</p>
+      <p>${escHtml(pc.prompt)}</p>
       <div class="event-btn-group">${btns}</div>`;
     sheet.querySelectorAll('.event-choice-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2037,11 +2072,7 @@ function showEventModal(state) {
           if (!res.ok) {
             console.warn('Choice failed:', res.error);
             btn.disabled = false;
-          } else if (!res.needsInteraction) {
-            // Only hide if no further interaction needed — otherwise showEventModal
-            // will re-render with the next step (e.g. roll prompt after trait choice)
-            modal.classList.remove('visible');
-          }
+          }   // the game state closes this prompt or shows the next one; it may already have arrived
         });
       });
     });
@@ -2074,7 +2105,6 @@ function showEventModal(state) {
       btn.addEventListener('click', () => {
         socket.emit('game:discardItem', { token: session.token, itemId: btn.dataset.item }, (res) => {
           if (!res.ok) console.warn('Discard failed:', res.error);
-          else modal.classList.remove('visible');
         });
       });
     });
@@ -2085,6 +2115,106 @@ function showEventModal(state) {
   // Nothing pending — close modal
   modal.classList.remove('visible');
 }
+
+// Before one of my rolls: buttons for items that change it, and notes for those already used
+const BOOSTS = {
+  adrenaline:    'Use Adrenaline Shot: +4 to this roll',
+  idol:          'Rub the Idol: +2 dice, but lose 1 Sanity',
+  angel_feather: 'Use Angel Feather: choose the total',
+};
+function numberButtons(numbers, done) {
+  const row = document.createElement('div');
+  row.className = 'boost-numbers';
+  for (const n of numbers) {
+    const btn = document.createElement('button');
+    btn.className   = 'event-choice-btn';
+    btn.textContent = n;
+    btn.addEventListener('click', () => {
+      row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      socket.emit('game:useItem', { token: session.token, itemId: 'angel_feather', number: n }, (res) => {
+        if (res.ok) return done?.();
+        console.warn(res.error);
+        row.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      });
+    });
+    row.appendChild(btn);
+  }
+  return row;
+}
+function offerBoosts(me) {
+  document.querySelectorAll('.boost').forEach(el => el.remove());
+  const owed = me?.owedRoll;
+  const roll = owed && document.querySelector(owed.haunt ? '.card-modal.visible #btn-resolve'
+    : '.event-modal.visible #evt-roll-btn, .seq-modal.visible #seq-next-btn');
+  if (!roll) return;
+  const note = (text) => roll.insertAdjacentHTML('beforebegin', `<div class="boost boost-note">${escHtml(text)}</div>`);
+  if (me.calledTotal != null)      note(`Angel Feather: this roll will be ${me.calledTotal}`);
+  if (owed.stat && me.rollBonus)   note(`+${me.rollBonus} from the Adrenaline Shot`);
+  for (const [itemId, text] of Object.entries(BOOSTS)) {
+    const use = me.itemUse?.[itemId];
+    if (!use || use.error) continue;
+    const btn = document.createElement('button');
+    btn.className   = 'event-choice-btn boost boost-btn';
+    btn.dataset.item = itemId;
+    btn.textContent = text;
+    btn.addEventListener('click', () => {
+      if (use.numbers) {
+        const row = numberButtons(use.numbers);
+        row.classList.add('boost');
+        btn.replaceWith(row);
+        return row.insertAdjacentHTML('beforebegin', '<div class="boost boost-note">Angel Feather: choose the total of this roll</div>');
+      }
+      btn.disabled = true;
+      socket.emit('game:useItem', { token: session.token, itemId }, (res) => { if (!res.ok) { console.warn(res.error); btn.disabled = false; } });
+    });
+    roll.before(btn);
+  }
+}
+
+// My dice are on the table and an item can still change them: tap dice, reroll, or keep
+let heldPicks = new Set(), heldShown = '';
+function showHeldRoll(me) {
+  const modal = document.getElementById('hold-modal'), held = me?.heldRoll;
+  modal.classList.toggle('visible', !!held);
+  if (!held) { heldShown = ''; return; }
+  const key = JSON.stringify(held);
+  if (key === heldShown) return;         // someone else did something: keep the dice I've picked
+  heldShown = key; heldPicks = new Set();
+  const NAMES = { rabbits_foot: "Rabbit's Foot: reroll 1 die", lucky_stone: 'Lucky Stone: reroll the dice you pick' };
+  const sheet = document.getElementById('hold-sheet');
+  sheet.innerHTML = `
+    <div class="roll-title">${escHtml(held.title)}</div>
+    <div class="hold-total">${held.total}</div>
+    ${held.bonus ? `<div class="boost-note">Includes +${held.bonus} from the Adrenaline Shot</div>` : ''}
+    <div class="card-rules">${escHtml(held.need)}</div>
+    <div class="item-use-note">Tap the dice you want to reroll. You must keep the new result.</div>
+    <div class="hold-dice">${held.rolls.map((n, i) => `<button class="hold-die" data-die="${i}" aria-pressed="false" aria-label="Die ${i + 1}: ${n}">${n}</button>`).join('')}</div>
+    ${held.items.map(id => `<button class="event-choice-btn hold-use" data-item="${id}">${NAMES[id]}</button>`).join('')}
+    <button class="seq-btn" id="hold-keep">Keep this roll</button>`;
+  const refresh = () => sheet.querySelectorAll('.hold-use').forEach(b => {
+    b.disabled = b.dataset.item === 'rabbits_foot' ? heldPicks.size !== 1 : !heldPicks.size;
+  });
+  const send = (event, data) => {
+    sheet.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    socket.emit(event, { token: session.token, ...data }, (res) => {
+      if (res.ok) return;
+      console.warn(res.error);
+      sheet.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      refresh();
+    });
+  };
+  sheet.querySelectorAll('.hold-die').forEach(b => b.addEventListener('click', () => {
+    const i = Number(b.dataset.die);
+    heldPicks.has(i) ? heldPicks.delete(i) : heldPicks.add(i);
+    b.setAttribute('aria-pressed', heldPicks.has(i));
+    refresh();
+  }));
+  sheet.querySelectorAll('.hold-use').forEach(b => b.addEventListener('click', () => send('game:reroll', { itemId: b.dataset.item, dice: [...heldPicks] })));
+  document.getElementById('hold-keep').addEventListener('click', () => send('game:keepRoll', {}));
+  refresh();
+}
+// The dice of a roll, plus anything added to it
+const rollsText = (r) => `${r?.called != null ? 'Angel Feather' : (r?.rolls || []).join(', ')}${r?.bonus ? ` +${r.bonus} Adrenaline Shot` : ''}`;
 
 // ── Card modal ────────────────────────────────────────────────────────────────────
 function showCardModal(pendingCard) {
@@ -2140,6 +2270,8 @@ document.getElementById('btn-resolve').addEventListener('click', () => {
       btn.disabled = false;
       return;
     }
+    btn.disabled = false;
+    if (res.paused) return;   // the haunt roll can still be rerolled
     // Always hide the card modal — the event modal will take over if needed
     document.getElementById('card-modal').classList.remove('visible');
   });
@@ -2185,6 +2317,7 @@ function renderInventory(state) {
 
   const me = state.players.find(p => p.id === session?.playerId);
   if (!me) return;
+  if (openItem) me.items.includes(openItem) ? renderItemUse(me) : closeItem();
 
   // Build all-cards lookup from all players' items on first call
   // We rely on card data being sent with pendingCard — for inventory display
@@ -2211,24 +2344,63 @@ function renderInventory(state) {
   for (const itemId of me.items) {
     const card = ALL_CARDS[itemId];
     const btn = document.createElement('button');
-    btn.className = 'inv-item mine';
+    const use = me.itemUse?.[itemId];
+    btn.className = `inv-item mine${use && !use.error ? ' usable' : ''}`;
     btn.innerHTML = `<span class="inv-item-name">${escHtml(card.name)}</span><span class="inv-item-type ${escHtml(card.type)}">${escHtml(card.type)}</span>`;
     btn.addEventListener('click', () => showItem(card));
     inv.appendChild(btn);
   }
 }
 
+let openItem = null;   // the card shown in the item pop-up
+// Use buttons come straight from the server, which decides when and on whom an item works
+function renderItemUse(me) {
+  const box = document.getElementById('item-use'), use = me.itemUse?.[openItem];
+  box.innerHTML = '';
+  if (!use) return;
+  if (use.error) {
+    box.innerHTML = `<div class="item-use-note">${escHtml(use.error)}</div>`;
+    return;
+  }
+  if (use.numbers) {
+    box.innerHTML = `<div class="item-use-note">${escHtml(use.label)}:</div>`;
+    box.appendChild(numberButtons(use.numbers, closeItem));
+    return;
+  }
+  for (const target of use.targets || [null]) {
+    const who = target && (target.id === me.id ? 'yourself' : gameState.players.find(p => p.id === target.id)?.name);
+    const btn = document.createElement('button');
+    btn.className = 'seq-btn use-btn';
+    btn.innerHTML = !target ? escHtml(use.label)
+      : `${escHtml(use.label === 'Use on' ? `Use on ${who}` : `${use.label} ${who}`)}<small>${escHtml(target.detail)}</small>`;
+    btn.addEventListener('click', () => {
+      box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      socket.emit('game:useItem', { token: session.token, itemId: openItem, targetId: target?.id }, (res) => {
+        if (res.ok) return closeItem();
+        box.innerHTML = `<div class="item-use-note">${escHtml(res.error)}</div>`;
+      });
+    });
+    box.appendChild(btn);
+  }
+}
+
 function showItem(card) {
+  openItem = card.id;
+  const me = gameState.players.find(p => p.id === session?.playerId);
   const pill = document.getElementById('item-modal-pill');
   pill.textContent = cap(card.type);
   pill.className   = `card-type-pill pill-${card.type}`;
   document.getElementById('item-modal-name').textContent   = card.name;
   document.getElementById('item-modal-flavor').textContent = card.flavorText || '';
   document.getElementById('item-modal-rules').textContent  = card.rules || 'No description available.';
+  renderItemUse(me);
   document.getElementById('item-modal').classList.add('visible');
   document.getElementById('btn-item-close').focus();
 }
-const closeItem = () => document.getElementById('item-modal').classList.remove('visible');
+function closeItem() {
+  openItem = null;
+  document.getElementById('item-modal').classList.remove('visible');
+}
 document.getElementById('btn-item-close').addEventListener('click', closeItem);
 document.getElementById('item-modal').addEventListener('click', (e) => { if (e.target.id === 'item-modal') closeItem(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeItem(); });

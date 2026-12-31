@@ -1858,7 +1858,7 @@
       "name": "Rabbit's Foot",
       "type": "item",
       "flavorText": "Not so lucky for the rabbit.",
-      "rules": "Once during your turn, you can preroll 1 die. You must keep the second roll.",
+      "rules": "Once during your turn, you can reroll 1 die. You must keep the second roll.",
       "isWeapon": false,
       "tradeable": true
     },
@@ -1912,7 +1912,7 @@
       "name": "Lucky Stone",
       "type": "item",
       "flavorText": "A smooth, ordinary-looking rock. You sense it will bring you good fortune.",
-      "rules": "After you attempt a roll of any kind, you can rub the stone once to preroll any number of those dice.\nDiscard this item after you use it.",
+      "rules": "After you attempt a roll of any kind, you can rub the stone once to reroll any number of those dice.\nDiscard this item after you use it.",
       "isWeapon": false,
       "tradeable": true
     },

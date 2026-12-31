@@ -95,6 +95,7 @@ test('Hanged Men rolls every trait with the modifier', async () => {
   enterRoom(game, ann, 'library', { tokens: ['drip'] });
   holdEvent(game, 'hanged_men');
   await send(0, 'game:resolveCard');
+  for (let i = 0; i < 4; i++) assert.equal((await send(0, 'game:eventRoll')).ok, true);
   assert.deepEqual(game.rollResult.entries.map(e => e.rolls.length), [3, 3, 3, 3]);
 });
 

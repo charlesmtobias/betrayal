@@ -37,21 +37,32 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 ## ROUND 6 — complete, play-tested once with nothing reported
 1. DONE (tested): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
 2. DONE (tested): Webs/Debris. `STUCK`, `stuckKinds`, `stuckError` (can't act), `moveError` (stuck, or `game.moveLocked` after a failed attempt to free someone); `game:freeAttempt {targetId}` on the roller's own turn, Might 4+, same room, once per turn per target. Fails are counted in `player.stuckFails[kind]`; at 3 the explorer comes free at their next turn start. Freeing yourself gives the turn's normal moves. New movement actions must check `moveError`, other actions `stuckError`.
-3. DONE (tested): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). Not done: ending it when an item raises a trait (needs item effects).
+3. DONE (tested): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). An item card that raises a trait also ends it (`raiseTrait`).
 4. DONE (tested): Shrieking Wind item drop and Footsteps. `game.promptQueue` + `startNextPrompt` ask several explorers one at a time before the turn advances (`drop_item`, `lose_trait`). `nearestPlayer` walks real paths (`roomsNextTo`); ties and unreachable explorers go by turn order. Dropped items sit in `tile.droppedItems` (🎒 on the board). The `damage` effect uses `queueDamage`, so group rolls no longer lose all but the last explorer's damage.
+
+## ITEMS, SLICE 1 — built, not play-tested
+Healing Salve, Smelling Salts, Medical Kit, Puzzle Box, Adrenaline Shot. `itemUse(game, player, itemId)` says whether an item works now, on whom, or why not; it is published as `players[].itemUse`, the client only draws it, and `game:useItem {itemId, targetId}` checks it again. `game.itemsUsed` holds once-per-turn uses. `player.rollBonus` is the Adrenaline Shot's +4. Healing compares track positions, not numbers, because tracks repeat values.
+
+## ITEMS, SLICE 2 — built, not play-tested
+Armor, Amulet, Bell (traits only), Candle, Bell+Book+Candle, Idol, Angel Feather, Lucky Stone, Rabbit's Foot, Music Box.
+- Every roll an explorer makes goes through `makeRoll` (damage dice don't). `owedRoll(game, player)` describes the roll a prompt is waiting for: a new kind of roll prompt must be added there. Prompts show `players[].owedRoll`.
+- Rerolls: `makeRoll` returns null when an item could still reroll the dice, which wait in `player.heldRoll`. The handler must then stop with `pauseForReroll`, having changed nothing. `game:reroll` / `game:keepRoll` run the same request again. Until then that player can do nothing else (`socket.use` check).
+- Cards change hands only through `gainItem` / `loseItem` (`TRAITS_WITH_ITEM`, Bell+Book+Candle); used up: `useUp`. Damage only through `dealDamage` (Armor).
+- `checkMusicBox` runs on every broadcast and compares the active explorer's room with `game.musicRoom`.
+- Hanged Men and Disquieting Sounds are now rolled by the player (`nextHangedRoll` chains the four rolls).
 
 ## OPEN
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
-- Item effects (weapons, Medical Kit, Smelling Salts…) unusable; many omen once-per-turn abilities unbuilt.
+- Items, slice 3: weapons, Dynamite and omen once-per-turn abilities. Also unbuilt: Dark Dice, Pickpocket's Gloves, Bottle and the Bell's roll (after the haunt).
+- Rules questions for Charles on items: Smelling Salts work on an explorer in any room (the card names no room); healing items only on your own turn; used cards go to `game.usedItems` and never return to the deck (Whoops!/Image in the Mirror do shuffle theirs back); a used Adrenaline Shot waits for your next trait roll, even on a later turn (same for the Idol and Angel Feather); the Amulet's and Bell's traits are gained again by whoever picks them up; carrying the open Music Box into a room doesn't make the holder roll, only starting a turn with it does; reroll items and the Angel Feather don't work on damage dice.
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
 - Lobbies are not saved (only started games are), so a redeploy ends any game still in the lobby. Players get a message and go back to the start screen.
 - Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
 - Picking up items is built (`game:pickUp`, free, any number, own turn, same room). Dropping or trading items by choice is not. Rules question for Charles: does the Book / Holy Symbol give its 2 points to whoever picks it up? Currently yes (`TRAITS_WITH_ITEM`).
 - Mists from the Walls: the extra damage dice in event rooms (`bonus_if_event_room`) are ignored.
-- Whoops! and Image in the Mirror don't take back the Book / Holy Symbol trait gains (`TRAITS_WITH_ITEM`, only used by Shrieking Wind and picking up).
 - Rules question for Charles: Shrieking Wind lets you lose a droppable omen as "one of your items"; is that right?
 - Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
-- Hanged Men and It Is Meant to Be choice flows need another pass.
+- It Is Meant to Be choice flow needs another pass.
 - Beckoning "second player not prompted" never reproduced (probably stale tab).
 - Charles's CSV still lists Stairs from Basement doors N,S (data fix on his side; regeneration would reintroduce it).
 - Ideas: character profile pictures; artwork and a new look for the start, character and lobby screens (still the old dark green).

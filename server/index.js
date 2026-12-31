@@ -186,22 +186,105 @@ const MAX_DICE = 8;
 // How many dice this explorer rolls for a trait right now, and why it differs from the trait.
 // Every trait roll must go through here. Modifiers are summed before the limits apply, so the
 // order the tokens arrived in doesn't matter. cardMod: { label, amount } from the card itself.
-function traitDice(game, player, stat, cardMod = null) {
+function traitDice(game, player, stat, cardMods = []) {
   const tokens = tileAt(game, player.position)?.tokens || [];
   const mods = Object.entries(ROOM_DICE_MODS)
     .filter(([token, m]) => tokens.includes(token) && !(m.heroesOnly && player.isTraitor))
     .map(([, m]) => m);
   const roomPenalty = mods.some(m => m.amount < 0);
-  if (cardMod) mods.push(cardMod);
+  mods.push(...cardMods, ...idolMod(player));
   const sum  = player.stats[stat].value + mods.reduce((n, m) => n + m.amount, 0);
-  const dice = Math.max(roomPenalty ? 1 : 0, Math.min(MAX_DICE, sum));
-  const note = mods.map(m => `${m.label} ${m.amount > 0 ? '+' : '−'}${Math.abs(m.amount)}`).join(', ');
-  return { dice, note };
+  return { dice: Math.max(roomPenalty ? 1 : 0, Math.min(MAX_DICE, sum)), note: modText(mods) };
 }
+const modText  = (mods) => mods.map(m => `${m.label} ${m.amount > 0 ? '+' : '−'}${Math.abs(m.amount)}`).join(', ');
 const diceText = (dice, note) => `${dice} ${dice === 1 ? 'die' : 'dice'}${note ? `: ${note}` : ''}`;
-function rollTrait(game, player, stat) {
-  const { dice, note } = traitDice(game, player, stat);
-  return { ...rollDice(dice), dice, note, label: `${capWord(stat)} (${diceText(dice, note)})`, tag: note ? ` [${note}]` : '' };
+const idolMod   = (player) => player.extraDice ? [{ label: 'Idol', amount: player.extraDice }] : [];
+const candleMod = (player, drawnBy) => drawnBy === player.id && player.items.includes('candle') ? [{ label: 'Candle', amount: 1 }] : [];
+// A combat or event roll that isn't a trait: a set number of dice
+function plainDice(player, dice, note = '') {
+  const idol = idolMod(player);
+  return { dice: idol.length ? Math.min(MAX_DICE, dice + player.extraDice) : dice, note: [note, modText(idol)].filter(Boolean).join(', ') };
+}
+// Dice for an event's roll. `drawnBy` is whoever drew the card: only their Candle counts.
+function eventDice(game, per, player) {
+  return per.stat ? traitDice(game, player, per.stat, [...(per.cardMod ? [per.cardMod] : []), ...candleMod(player, per.drawnBy)])
+    : plainDice(player, per.dice, per.note);
+}
+
+// The roll the game is waiting for this explorer to make, or null.
+// { stat (null if it isn't a trait roll), dice, note, title, need, idol: can the Idol be used on it }
+function owedRoll(game, player) {
+  if (player.status !== 'alive' || player.heldRoll) return null;
+  const per = game.pendingEventRoll, seq = game.pendingSequence;
+  if (per && (per.type === 'group' ? per.pending.includes(player.id) : per.playerId === player.id)) {
+    const rules = CARD_DATA.events.find(c => c.name === per.cardName)?.rules || '';
+    return { stat: per.stat || null, ...eventDice(game, per, player), title: per.cardName, need: rules, idol: true };
+  }
+  if (seq) {
+    if (seq.playerId !== player.id) return null;
+    const trait = (stat, title, need, mods = []) => ({ stat, ...traitDice(game, player, stat, mods), title, need, idol: true });
+    if (seq.type === 'vault_attempt') return trait('knowledge', 'Opening the Vault', 'Needs 6 or more.');
+    if (seq.type === 'npc_attack' && seq.step === 'defender_roll')
+      return trait(seq.defendStat, `Defending against ${seq.name}`, `The attack rolled ${seq.attackRoll.total}. If you roll less, you take the difference as damage.`, candleMod(player, seq.drawnBy));
+    if (seq.type === 'npc_attack' && seq.step === 'attacker_roll')
+      return { stat: null, ...plainDice(player, seq.dice), title: `Rolling for ${seq.name}`, need: 'The higher total wins the attack.', idol: true };
+    if (seq.step !== 'roll') return null;
+    if (seq.type === 'collapsed_room') return trait('speed', 'Collapsed Room', 'Needs 5 or more.');
+    if (seq.type === 'music_box')      return trait('sanity', 'Music Box', 'Needs 4 or more, or your turn ends.');
+    if (seq.type === 'barrier_cross' || seq.type === 'exit_roll') return trait(seq.stat, seq.tileName, `Needs ${seq.target} or more.`);
+    if (seq.type === 'elevator')
+      return { stat: null, dice: 2, note: '', title: 'Mystic Elevator', need: '4: any floor. 3: upper. 2: ground. 1: basement. 0: basement, and everyone inside takes 1 die of physical damage.', idol: false };
+    return null;
+  }
+  if (game.pendingCard?.needsHauntRoll && game.activePlayerId === player.id && !per && !game.pendingChoice)
+    return { stat: null, dice: 6, note: '', title: 'Haunt Roll', need: `The haunt begins if the total is less than ${game.omenCount}.`, idol: false, haunt: true };
+  return null;
+}
+
+// ── Making a roll ────────────────────────────────────────────────────────────
+// Every roll an explorer makes goes through here (damage dice are the exception). Items used
+// beforehand change it: Adrenaline Shot, Idol, Angel Feather. If an item could still reroll it,
+// the dice are held in `player.heldRoll` and this returns null: the handler must stop with
+// `pauseForReroll`, having changed nothing yet. When the player keeps the dice, the same request
+// runs again and gets them back from here.
+const bonusText = (bonus) => `Adrenaline Shot +${bonus}`;
+function makeRoll(game, player, spec) {
+  let r = player.heldRoll;
+  if (r?.kept) player.heldRoll = null;
+  else {
+    const called = player.calledTotal ?? null;
+    player.calledTotal = null;
+    r = { stat: spec.stat || null, dice: spec.dice, note: spec.note || '', title: spec.title, need: spec.need || '', called,
+      rolls: called === null ? rollDice(spec.dice).rolls : [], bonus: spec.stat ? player.rollBonus || 0 : 0 };
+    if (spec.stat) player.rollBonus = 0;
+    if (spec.idol) player.extraDice = 0;
+    if (r.rolls.length && rerollItems(game, player).length) {
+      player.heldRoll = r;
+      addLog(game, `${player.name} rolls ${heldTotal(r)} (${r.rolls.join(', ')}) for ${r.title}, and may reroll.`);
+      return null;
+    }
+  }
+  const { stat, dice, note, called, rolls, bonus } = r;
+  const extra = [called !== null && 'Angel Feather', bonus && bonusText(bonus)].filter(Boolean).join(', ');
+  const tag   = [note, extra].filter(Boolean).join(', ');
+  return { rolls, total: heldTotal(r), bonus, called, dice, note,
+    diceList: called !== null ? 'Angel Feather' : rolls.join(', '),
+    label: (stat ? `${capWord(stat)} (${diceText(dice, note)})` : diceText(dice, note)) + (extra ? `, ${extra}` : ''),
+    tag: tag ? ` [${tag}]` : '' };
+}
+const heldTotal = (r) => (r.called ?? r.rolls.reduce((a, b) => a + b, 0)) + r.bonus;
+// A trait roll outside the prompts above (freeing someone, Medical Kit, Puzzle Box)
+const rollTrait = (game, player, stat, title, need) => makeRoll(game, player, { stat, ...traitDice(game, player, stat), title, need, idol: true });
+// Items that can reroll dice this explorer has just rolled
+function rerollItems(game, player) {
+  return ['rabbits_foot', 'lucky_stone'].filter(id => player.items.includes(id) &&
+    (id !== 'rabbits_foot' || (player.id === game.activePlayerId && !game.itemsUsed?.includes(id))));
+}
+function pauseForReroll(game, player, event, args, callback) {
+  player.heldRoll.resume = { event, args };
+  touchGame(game); saveGame(game);
+  callback({ ok: true, paused: true });
+  broadcastState(game);
 }
 
 // Damage can be queued so several explorers can each owe damage at once
@@ -212,16 +295,24 @@ function queueDamage(game, d) {
 function releaseDamage(game) {
   game.pendingDamage = (game.damageQueue && game.damageQueue.shift()) || null;
 }
-function damageDie(game, player, type, dice) {
-  const { total } = rollDice(dice);
-  if (total > 0) {
-    queueDamage(game, { playerId: player.id, type, amount: total, remaining: total });
-    addLog(game, `${player.name} must take ${total} ${type} damage.`);
-  } else {
+// Armor takes 1 off every lot of physical damage. Returns what's left to take.
+function afterArmor(game, player, type, amount) {
+  if (type !== 'physical' || amount <= 0 || !player.items.includes('armor')) return amount;
+  addLog(game, `${player.name}'s Armor absorbs 1 physical damage.`);
+  return amount - 1;
+}
+// All damage starts here. Returns how much the explorer has to take.
+function dealDamage(game, player, type, rolled) {
+  const amount = afterArmor(game, player, type, rolled);
+  if (amount > 0) {
+    queueDamage(game, { playerId: player.id, type, amount, remaining: amount });
+    addLog(game, `${player.name} must take ${amount} ${type} damage.`);
+  } else if (rolled <= 0) {
     addLog(game, `${player.name} rolls 0 — no ${type} damage.`);
   }
-  return total;
+  return amount;
 }
+const damageDie = (game, player, type, dice) => dealDamage(game, player, type, rollDice(dice).total);
 
 // "If you end your turn here…" tiles. Returns a damage object if one is owed.
 function applyEndOfTurnTileEffects(game, player) {
@@ -237,7 +328,7 @@ function applyEndOfTurnTileEffects(game, player) {
     }
     const type = END_TURN_DAMAGE[id];
     addLog(game, `${player.name} ended their turn in the ${tile.tileDef.name} and must take 1 point of ${type} damage.`);
-    return { playerId: player.id, type, amount: 1, remaining: 1 };
+    return afterArmor(game, player, type, 1) ? { playerId: player.id, type, amount: 1, remaining: 1 } : null;
   }
 
   if (ONCE_PER_GAME[id]) {
@@ -371,11 +462,6 @@ function drawCard(game, type) {
 function applyOmenOnDraw(game, player, omen) {
   // Immediate effects on drawing an omen card
   const name = omen.name;
-  if (name === 'Book')        { adjustStat(player,'knowledge',2,game.hauntTriggered); addLog(game,`${player.name} gains 2 Knowledge from the ${name}.`); }
-  if (name === 'Holy Symbol') { adjustStat(player,'sanity',2,game.hauntTriggered);    addLog(game,`${player.name} gains 2 Sanity from the ${name}.`); }
-  if (name === 'Dog')         { adjustStat(player,'might',1,game.hauntTriggered); adjustStat(player,'sanity',1,game.hauntTriggered); addLog(game,`${player.name} gains 1 Might and 1 Sanity from the ${name}.`); }
-  if (name === 'Girl')        { adjustStat(player,'sanity',1,game.hauntTriggered); adjustStat(player,'knowledge',1,game.hauntTriggered); addLog(game,`${player.name} gains 1 Sanity and 1 Knowledge from the ${name}.`); }
-  if (name === 'Madman')      { adjustStat(player,'might',2,game.hauntTriggered); adjustStat(player,'sanity',-1,game.hauntTriggered); addLog(game,`${player.name} gains 2 Might and loses 1 Sanity from the ${name}.`); }
   if (name === 'Skull')       { addLog(game,`${player.name} draws the Skull.`); } // passive — no immediate stat change
   if (name === 'Medallion')   { addLog(game,`${player.name} gains immunity to Pentagram Chamber, Crypt, and Graveyard effects.`); }
   // Bite: player to right rolls Might 4 attack — flagged as pendingBiteAttack for client to handle
@@ -396,15 +482,15 @@ function triggerRoomCard(game, player, tile) {
   if (!card) return false;
   const base = { cardType, card, tileName: tile.tileDef.name, x: tile.x, y: tile.y };
   if (cardType === 'omen') {
-    player.items.push(card.id);                       // keep the omen
+    gainItem(game, player, card.id);                  // keep the omen
     game.omenCount += 1;
     game.lastOmenCard = card.name;
     applyOmenOnDraw(game, player, card);
     addLog(game, `${player.name} draws the Omen: ${card.name}. Omen count: ${game.omenCount}.`);
     game.pendingCard = { ...base, needsHauntRoll: true };
   } else if (cardType === 'item') {
-    player.items.push(card.id);
     addLog(game, `${player.name} draws the Item: ${card.name}.`);
+    gainItem(game, player, card.id);
     game.pendingCard = base;
   } else {
     addLog(game, `${player.name} draws the Event: ${card.name}.`);
@@ -448,7 +534,7 @@ function startNpcAttack(game, defender, cfg) {
     type: 'npc_attack', step: 'attacker_roll',
     playerId: attacker.id, attackerId: attacker.id, defenderId: defender.id,
     name: cfg.name, dice: cfg.dice || 4, defendStat: 'might', damageType: 'physical',
-    onDamage: cfg.onDamage || [], endTurnAfter: !!cfg.endTurnAfter,
+    onDamage: cfg.onDamage || [], drawnBy: cfg.drawnBy || null, endTurnAfter: !!cfg.endTurnAfter,
   };
   addLog(game, `${cfg.name} attacks ${defender.name}! ${attacker.name} rolls ${cfg.dice || 4} dice for it.`);
 }
@@ -485,7 +571,7 @@ function moveError(game, player) {
 }
 // ── Grave Dirt ───────────────────────────────────────────────────────────────
 // 1 physical damage at the start of each turn, until a turn ends in one of these rooms.
-// (The card also ends when an item raises a trait; item effects aren't built yet.)
+// It also ends when an item card raises a trait (raiseTrait).
 const GRAVE_DIRT_ROOMS = ['balcony', 'gardens', 'graveyard', 'gymnasium', 'larder', 'patio', 'tower'];
 function clearGraveDirtIfMet(game, player) {
   if (!player || !hasDebuff(player, 'grave_dirt')) return;
@@ -554,9 +640,10 @@ function placeTileAt(game, tileId, rotation, x, y, floor) {
 // ── Mystic Slide ─────────────────────────────────────────────────────────────
 function startSlideRoll(game, target, endsTurn) {
   game.slideEndsTurn = endsTurn;
-  const { dice, note } = traitDice(game, target, 'might');
+  const drawnBy = endsTurn ? game.activePlayerId : null;   // drawn as a card, not used as a token
+  const { dice, note } = eventDice(game, { stat: 'might', drawnBy }, target);
   game.pendingEventRoll = {
-    type: 'single', playerId: target.id, stat: 'might', dice, note, endsTurn,
+    type: 'single', playerId: target.id, stat: 'might', dice, note, endsTurn, drawnBy,
     thresholds: [
       { min: 5, max: 99, effects: [{ type: 'slide_control' }] },
       { min: 0, max: 4,  effects: [{ type: 'slide_fall' }] },
@@ -645,11 +732,10 @@ function startPassageRoll(game, player, fromTileId) {
     thresholds: [band(6, 99, ALL_FLOORS), band(4, 5, ['upper']), band(2, 3, ['ground']), band(0, 1, ['basement'])] };
 }
 
-function performHauntRoll(game, triggeringPlayer) {
-  const { rolls, total } = rollDice(6);
+function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceList }) {
   const haunted = total < game.omenCount;
-  addLog(game, `☠ Haunt roll: ${total} (${rolls.join(', ')}) vs ${game.omenCount} omens — ${haunted ? 'HAUNT BEGINS' : 'no haunt yet'}.`);
-  recordRoll(game, 'Haunt Roll', [{ playerId: triggeringPlayer.id, name: triggeringPlayer.name, label: '6 dice', rolls, total,
+  addLog(game, `☠ Haunt roll: ${total} (${diceList}) vs ${game.omenCount} omens — ${haunted ? 'HAUNT BEGINS' : 'no haunt yet'}.`);
+  recordRoll(game, 'Haunt Roll', [{ playerId: triggeringPlayer.id, name: triggeringPlayer.name, label, rolls, total,
     outcome: haunted ? `${total} is less than the ${game.omenCount} omens drawn — THE HAUNT BEGINS!` : `${total} is not less than the ${game.omenCount} omens drawn — no haunt yet.` }], true);
   if (!haunted) return { haunted: false };
 
@@ -835,6 +921,8 @@ function advanceTurn(game) {
   game.slideAttempted     = false;
   game.rotationChoice     = null;
   game.tokenUsed          = [];
+  game.itemsUsed          = [];
+  game.musicRoom          = null;
   game.freeAttempts       = [];
   game.moveLocked         = false;
   game.startedStuck       = false;
@@ -860,6 +948,12 @@ function beginTurn(game, player) {
   return moves;
 }
 
+// Live dice for a roll by one explorer (the Idol can still change them)
+function singleDice(game) {
+  const per = game.pendingEventRoll, roller = game.players.find(p => p.id === per.playerId);
+  const { dice, note } = roller ? eventDice(game, per, roller) : per;
+  return { dice, note: note || '' };
+}
 function publicState(game) {
   return {
     phase: game.phase,
@@ -883,7 +977,7 @@ function publicState(game) {
     pendingEventRoll:   game.pendingEventRoll
       ? { type: game.pendingEventRoll.type, playerId: game.pendingEventRoll.playerId,
           stat: game.pendingEventRoll.stat,
-          dice: game.pendingEventRoll.dice, note: game.pendingEventRoll.note || '', pending: game.pendingEventRoll.pending,
+          ...singleDice(game), progress: game.pendingEventRoll.progress || '', pending: game.pendingEventRoll.pending,
           results: game.pendingEventRoll.results, cardName: game.pendingEventRoll.cardName,
           pendingNames: (game.pendingEventRoll.pending || []).map(id => {
             const q = game.players.find(x => x.id === id);
@@ -911,6 +1005,13 @@ function publicState(game) {
       // Dice per trait in the room they're standing in, so the client never works this out itself
       traitDice: Object.fromEntries(Object.keys(p.stats).map(s => [s, traitDice(game, p, s)])),
       isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
+      rollBonus:     p.rollBonus || 0,
+      calledTotal:   p.calledTotal ?? null,
+      extraDice:     p.extraDice || 0,
+      owedRoll:      owedRoll(game, p),
+      heldRoll:      p.heldRoll ? { title: p.heldRoll.title, need: p.heldRoll.need, rolls: p.heldRoll.rolls, bonus: p.heldRoll.bonus,
+                       total: heldTotal(p.heldRoll), items: rerollItems(game, p) } : null,
+      itemUse:       Object.fromEntries(p.items.map(id => [id, itemUse(game, p, id)]).filter(([, use]) => use)),
     })),
     monsters: game.monsters,
     log: game.log.slice(-30),
@@ -918,7 +1019,34 @@ function publicState(game) {
   };
 }
 
-function broadcastState(game) { io.to(game.code).emit('game:state', publicState(game)); }
+// While the Music Box is open, whoever starts their turn in its room, or enters it, must roll.
+// Explorers move in many ways, so this compares rooms each time the state goes out rather than
+// hooking into every one. `game.musicRoom` is the active explorer's room when last checked.
+function checkMusicBox(game) {
+  const p = game.players.find(q => q.id === game.activePlayerId);
+  if (game.phase !== 'exploration' || game.movesRemaining === null || p?.status !== 'alive' || busy(game)) return;
+  const room = tileAt(game, p.position)?.tileId;   // by name, since the Mystic Elevator moves with you in it
+  if (!room) return;
+  if (room === game.musicRoom) return;
+  const starting = !game.musicRoom;
+  game.musicRoom = room;
+  if (!game.musicOpen) return;
+  // Carrying it into a room isn't entering the Music Box's room, so the holder only rolls at the start
+  const holder = game.players.find(q => q.status === 'alive' && q.items.includes('music_box'));
+  const here   = holder ? (holder.id === p.id ? starting : sameRoom(holder, p))
+                        : (tileAt(game, p.position)?.droppedItems || []).includes('music_box');
+  if (!here) return;
+  game.pendingSequence = { type: 'music_box', step: 'roll', playerId: p.id };
+  addLog(game, `The Music Box is playing. ${p.name} must make a Sanity roll.`);
+  saveGame(game);
+}
+const busy = (game) => !!(game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll ||
+  game.pendingChoice || game.pendingItemDiscard || game.players.some(p => p.heldRoll && !p.heldRoll.kept));
+
+function broadcastState(game) {
+  checkMusicBox(game);
+ io.to(game.code).emit('game:state', publicState(game));
+}
 
 function lobbyStateFor(game) {
   return {
@@ -1099,19 +1227,152 @@ function nearestPlayer(game, player) {
   return others[0] || null;   // nobody can be reached on foot
 }
 
+// ── Using items ──────────────────────────────────────────────────────────────
+// `itemUse` decides whether an item can be used right now, and on whom. The client shows exactly
+// what it returns, and `game:useItem` checks it again.
+const startIndex = (p, stat) => CHARACTERS[p.character].startIdx[stat];
+const belowStart = (p, stat) => Math.max(0, startIndex(p, stat) - p.stats[stat].index);
+const sameRoom   = (a, b) => a.position.floor === b.position.floor && a.position.x === b.position.x && a.position.y === b.position.y;
+const PHYSICAL   = ['speed', 'might'];
+
+const HEAL_ITEMS = {
+  salts:         { stats: ['knowledge'], anywhere: true, none: "Nobody's Knowledge is below its starting value." },
+  healing_salve: { stats: PHYSICAL, none: "Nobody in this room has Might or Speed below its starting value." },
+  medical_kit:   { stats: PHYSICAL, none: "Nobody in this room has Might or Speed below its starting value.", oncePerTurn: true },
+};
+// Why this explorer can't use an item at the moment, or null if they can
+function useError(game, player) {
+  if (game.phase !== 'exploration')      return 'Not in exploration phase.';
+  if (player.id !== game.activePlayerId) return 'You can use this on your turn.';
+  if (game.movesRemaining === null)      return 'Start your turn first.';
+  if (busy(game))                        return 'Finish the current step first.';
+  return null;
+}
+// null for an item without a use of its own; otherwise { label, error } or { label, targets }
+function itemUse(game, player, itemId) {
+  // Used before a roll: on the prompt, or beforehand on your own turn
+  const owed = owedRoll(game, player), used = game.itemsUsed?.includes(itemId);
+  if (itemId === 'adrenaline') {
+    const label = 'Use: +4 to your next trait roll';
+    if (player.rollBonus) return { label, error: 'Your next trait roll already gets +4.' };
+    return { label, error: owed?.stat ? null : useError(game, player) };
+  }
+  if (itemId === 'idol') {
+    const label = 'Rub it: 2 more dice on your next roll, but lose 1 Sanity';
+    if (player.extraDice) return { label, error: 'Your next trait, combat or event roll already gets 2 more dice.' };
+    if (used)             return { label, error: 'Already used this turn.' };
+    if (owed?.idol && owed.dice >= MAX_DICE) return { label, error: `You already roll the most dice allowed (${MAX_DICE}).` };
+    return { label, error: owed?.idol ? null : useError(game, player) };
+  }
+  if (itemId === 'angel_feather') {
+    const label = 'Choose the total of your next roll';
+    if (player.calledTotal != null) return { label, error: `Your next roll will be ${player.calledTotal}.` };
+    return { label, error: owed ? null : useError(game, player), numbers: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
+  }
+  if (itemId === 'rabbits_foot') return { label: '', error: used ? 'Already used this turn.' : 'On your turn, you can use this right after you roll.' };
+  if (itemId === 'lucky_stone')  return { label: '', error: 'You can use this right after you roll.' };
+  if (itemId === 'music_box')    return { label: game.musicOpen ? 'Close the Music Box' : 'Open the Music Box',
+    error: useError(game, player) || stuckError(player) || (used ? 'Already used this turn.' : null) };
+  const heal = HEAL_ITEMS[itemId];
+  if (!heal && itemId !== 'puzzle_box') return null;
+  const once  = !heal || heal.oncePerTurn;
+  const label = itemId === 'puzzle_box' ? 'Try to open it (Knowledge 6+)' : itemId === 'medical_kit' ? 'Roll Knowledge to heal' : 'Use on';
+  const error = useError(game, player) || stuckError(player) ||
+    (once && used ? 'Already used this turn.' : null);
+  if (error || !heal) return { label, error };
+  const targets = game.players
+    .filter(p => p.status === 'alive' && (heal.anywhere || sameRoom(p, player)) && heal.stats.some(s => belowStart(p, s)))
+    .map(p => ({ id: p.id, detail: heal.stats.filter(s => belowStart(p, s))
+      .map(s => `${capWord(s)} ${belowStart(p, s)} step${belowStart(p, s) > 1 ? 's' : ''}`).join(', ') + ' below start' }));
+  return targets.length ? { label, error: null, targets } : { label, error: heal.none };
+}
+function useUp(game, player, itemId) {
+  loseItem(game, player, itemId);
+  (game.usedItems = game.usedItems || []).push(itemId);   // the discard pile
+}
+// An item card raises a trait, which also gets rid of Grave Dirt (an omen card doesn't)
+function raiseTrait(game, player, stat, amount) {
+  adjustStat(player, stat, amount, game.hauntTriggered);
+  addLog(game, `${player.name}'s ${capWord(stat)} goes up to ${player.stats[stat].value}.`);
+  clearGraveDirt(game, player);
+}
+function clearGraveDirt(game, player) {
+  if (!hasDebuff(player, 'grave_dirt')) return;
+  player.activeDebuffs = player.activeDebuffs.filter(d => d !== 'grave_dirt');
+  addLog(game, `${player.name} is rid of the Grave Dirt.`);
+}
+// Spend the Medical Kit's points, never above a starting value. Asks only when there's a real choice.
+function spendHealing(game, healer, target, points) {
+  const hurt = PHYSICAL.filter(s => belowStart(target, s));
+  const room = hurt.reduce((n, s) => n + belowStart(target, s), 0);
+  if (points <= 0 || !hurt.length) return;
+  if (hurt.length === 1 || points >= room) {
+    hurt.forEach(s => raiseTrait(game, target, s, Math.min(points, belowStart(target, s))));
+    return;
+  }
+  game.pendingChoice = {
+    playerId: healer.id, cardName: 'Medical Kit', heal: { targetId: target.id, points },
+    prompt: `Medical Kit: raise which of ${target.id === healer.id ? 'your' : `${target.name}'s`} traits by 1? (${points} left)`,
+    choices: hurt.map(s => ({ id: s, label: `${capWord(s)} (now ${target.stats[s].value})` })),
+  };
+}
+
 // ── Prompts for several explorers ────────────────────────────────────────────
 // Some results ask more than one explorer to decide something. They queue here and are asked
 // one at a time, before the turn moves on.
 const canDrop = (id) => [...CARD_DATA.items, ...CARD_DATA.omens].find(c => c.id === id)?.tradeable !== false;
-// Traits that come and go with the card: gained by whoever takes it, lost by whoever loses it. (The Amulet and Bell gains aren't built yet.)
-const TRAITS_WITH_ITEM = { omen_book: ['knowledge', 2], omen_holy_symbol: ['sanity', 2] };
+const isItemCard = (id) => CARD_DATA.items.some(c => c.id === id);
+// Traits that come and go with a card: gained by whoever takes it, lost by whoever loses it
+const TRAITS_WITH_ITEM = {
+  omen_book:        { gain: { knowledge: 2 } },
+  omen_holy_symbol: { gain: { sanity: 2 } },
+  omen_dog:         { gain: { might: 1, sanity: 1 } },
+  omen_girl:        { gain: { sanity: 1, knowledge: 1 } },
+  omen_madman:      { gain: { might: 2, sanity: -1 } },
+  bell:             { gain: { sanity: 1 } },
+  amulet:           { gain: { might: 1, speed: 1, knowledge: 1, sanity: 1 }, lose: { might: 3, speed: 3, knowledge: 3, sanity: 3 } },
+};
+const TRIO = ['bell', 'omen_book', 'candle'], TRIO_NAME = 'Bell, Book, and Candle';
+const TRIO_TRAITS = { might: 2, speed: 2, knowledge: 2, sanity: 2 };
+// sign 1 gives the traits, -1 takes them away
+function changeTraits(game, player, traits, sign, source) {
+  const parts = Object.entries(traits).map(([stat, n]) => {
+    adjustStat(player, stat, n * sign, game.hauntTriggered);
+    return `${n * sign > 0 ? 'gains' : 'loses'} ${Math.abs(n)} ${capWord(stat)}`;
+  });
+  addLog(game, `${player.name} ${parts.join(', ')} (${source}).`);
+}
+// Every card that changes hands goes through these two
+function gainItem(game, player, itemId) {
+  player.items.push(itemId);
+  const traits = TRAITS_WITH_ITEM[itemId];
+  if (traits) changeTraits(game, player, traits.gain, 1, cardName(itemId));
+  const trio = !player.trio && TRIO.every(id => player.items.includes(id));
+  if (trio) {
+    player.trio = true;
+    changeTraits(game, player, TRIO_TRAITS, 1, TRIO_NAME);
+  }
+  if (trio || (traits && isItemCard(itemId))) clearGraveDirt(game, player);
+}
+function loseItem(game, player, itemId) {
+  player.items.splice(player.items.indexOf(itemId), 1);
+  const traits = TRAITS_WITH_ITEM[itemId];
+  if (traits) changeTraits(game, player, traits.lose || traits.gain, -1, `lost the ${cardName(itemId)}`);
+  if (player.trio && TRIO.includes(itemId)) {
+    player.trio = false;
+    changeTraits(game, player, TRIO_TRAITS, -1, `no longer has the ${TRIO_NAME}`);
+  }
+  checkDeath(game, player);
+}
+function shuffleIntoDeck(game, itemId) {
+  if (itemId === 'music_box') game.musicOpen = false;
+  game.decks.item.splice(Math.floor(Math.random() * (game.decks.item.length + 1)), 0, itemId);
+}
 function dropInEntranceHall(game, player, itemId) {
   const hall = findTileObj(game, 'entrance_hall');
-  player.items.splice(player.items.indexOf(itemId), 1);
   (hall.droppedItems = hall.droppedItems || []).push(itemId);
   addLog(game, `${player.name}'s ${cardName(itemId)} is blown to the Entrance Hall.`);
-  const lost = TRAITS_WITH_ITEM[itemId];
-  if (lost) applyStatEffect(game, player, { type: 'stat_loss', stat: lost[0], amount: lost[1] });
+  loseItem(game, player, itemId);
 }
 // Ask the next queued explorer. Returns false when nobody is left to ask.
 function startNextPrompt(game) {
@@ -1153,21 +1414,14 @@ function applyStatEffect(game, player, effect) {
     addLog(game, `${player.name} loses ${effect.amount} ${effect.stat}.`);
     checkDeath(game, player);
   } else if (effect.type === 'damage') {
-    const dmgAmt = effect.damage_dice
-      ? rollDice(effect.damage_dice).total
-      : (effect.amount || 1);
-    if (dmgAmt > 0) {
-      // Queued, because in a group roll several explorers can each owe damage
-      queueDamage(game, { playerId: player.id, type: effect.damageType || 'any', amount: dmgAmt, remaining: dmgAmt });
-      addLog(game, `${player.name} must take ${dmgAmt} ${effect.damageType || ''} damage.`);
-    }
+    dealDamage(game, player, effect.damageType || 'any', effect.damage_dice ? rollDice(effect.damage_dice).total : (effect.amount || 1));
   } else if (effect.type === 'draw_item') {
     const count = effect.count || 1;
     for (let i = 0; i < count; i++) {
       const itemId = game.decks.item.shift();
       if (itemId) {
-        player.items.push(itemId);
         addLog(game, `${player.name} draws the item: ${cardName(itemId)}.`);
+        gainItem(game, player, itemId);
       }
     }
     // Drawing a card for any reason stops your movement for the turn (rulebook p.6)
@@ -1255,14 +1509,14 @@ function applyStatEffect(game, player, effect) {
     }
   } else if (effect.type === 'npc_attack') {
     startNpcAttack(game, player, { name: effect.name || 'An attacker', dice: effect.attackValue || 4,
-      onDamage: effect.on_damage, endTurnAfter: true });
+      onDamage: effect.on_damage, drawnBy: player.id, endTurnAfter: true });
   } else if (effect.type === 'random_discard_item') {
-    if (player.items.length > 0) {
-      const idx = Math.floor(Math.random() * player.items.length);
-      const discarded = player.items.splice(idx, 1)[0];
-      const pos2 = Math.floor(Math.random() * (game.decks.item.length + 1));
-      game.decks.item.splice(pos2, 0, discarded);
+    const cards = player.items.filter(isItemCard);   // "not your omen cards"
+    if (cards.length > 0) {
+      const discarded = cards[Math.floor(Math.random() * cards.length)];
       addLog(game, `Whoops! ${player.name} loses the ${cardName(discarded)}.`);
+      loseItem(game, player, discarded);
+      shuffleIntoDeck(game, discarded);
     } else {
       addLog(game, `${player.name} has no items to discard.`);
     }
@@ -1289,6 +1543,24 @@ function applyThresholdEffects(game, player, thresholds, total, cardName) {
 // Does this result reach explorers other than the one who rolled? Then everyone should see it.
 const affectsOthers = (thresholds, total) => (thresholds.find(t => total >= t.min && total <= t.max)?.effects || [])
   .some(e => e.target === 'nearest' || e.type === 'all_lose_one_chosen');
+
+// The Hanged Men: a roll for each trait in turn, then a gain if they all passed. False when it's over.
+function nextHangedRoll(game, player) {
+  const { chain, cardName, drawnBy } = game.pendingEventRoll;
+  const all  = Object.keys(player.stats);
+  const stat = chain.stats.shift();
+  if (stat && player.status === 'alive') {
+    const { dice, note } = eventDice(game, { stat, drawnBy }, player);
+    game.pendingEventRoll = { type: 'single', playerId: player.id, stat, dice, note, drawnBy, cardName, chain,
+      progress: chain.entries.map(e => `${e.trait}: ${e.total}, ${e.passed ? 'passed' : 'lost 1'}.`).join(' '),
+      thresholds: [{ min: chain.need, max: 99, effects: [] }, { min: 0, max: chain.need - 1, effects: [{ type: 'stat_loss', stat, amount: 1 }] }] };
+    return true;
+  }
+  recordRoll(game, cardName, chain.entries);
+  game.pendingEventRoll = null;
+  if (chain.entries.every(e => e.passed)) queueStatChoice(game, player, 'You passed all the rolls! Gain 1 in a trait:', all, 'stat_gain', 1);
+  return false;
+}
 
 // Returns { needsInteraction: bool, interaction: obj }
 function executeEventEffect(game, player, effects, card) {
@@ -1334,13 +1606,14 @@ function executeEventEffect(game, player, effects, card) {
   if (type === 'stat_roll' || type === 'dice_roll') {
     const stat  = effects.roll?.stat;
     const { dice, note } = effects.roll?.dice ? { dice: effects.roll.dice, note: '' }
-                         : stat ? traitDice(game, player, stat) : { dice: 2, note: '' };
+                         : stat ? eventDice(game, { stat, drawnBy: player.id }, player) : { dice: 2, note: '' };
     game.pendingEventRoll = {
       type: 'single',
       playerId: player.id,
       stat: stat || null,
       dice,
       note,
+      drawnBy: player.id,
       thresholds: effects.roll?.thresholds || effects.thresholds || [],
       cardName,
     };
@@ -1381,6 +1654,7 @@ function executeEventEffect(game, player, effects, card) {
       pending:    targets.map(p => p.id),
       results:    {},
       stat,
+      drawnBy:    player.id,
       thresholds: effects.roll?.thresholds || [],
       cardName,
     };
@@ -1435,20 +1709,20 @@ function executeEventEffect(game, player, effects, card) {
     if (effects.effects?.[0]?.type === 'discard_item_player_choice') {
       // Find target (active player or next left with items)
       let target = player;
-      if (!player.items.length) {
+      if (!player.items.some(isItemCard)) {
         const alive = game.players.filter(p => p.status === 'alive');
         const idx   = alive.findIndex(p => p.id === player.id);
         for (let i = 1; i < alive.length; i++) {
           const cand = alive[(idx + i) % alive.length];          // next explorer to your LEFT = next in turn order
-          if (cand.items.length) { target = cand; break; }
+          if (cand.items.some(isItemCard)) { target = cand; break; }
         }
       }
-      if (!target.items.length) {
+      if (!target.items.some(isItemCard)) {
         addLog(game, `No one has items — ${cardName} has no effect.`);
         return { needsInteraction: false };
       }
       game.pendingItemDiscard = {
-        playerId: target.id,
+        playerId: target.id, itemIds: target.items.filter(isItemCard),
         followUp: effects.effects[0].then || null,
       };
       return {
@@ -1460,31 +1734,25 @@ function executeEventEffect(game, player, effects, card) {
 
     // disquieting_sounds: roll 6 dice vs omen count
     if (effects.roll?.compare_to === 'omen_count') {
-      const { rolls, total } = rollDice(6);
-      addLog(game, `${player.name} rolls ${total} vs omen count ${game.omenCount}.`);
-      const branch = total >= game.omenCount ? effects.if_gte : effects.if_lt;
-      const lines = captureLog(game, () => { for (const eff of (branch || [])) applyStatEffect(game, player, eff); });
-      recordRoll(game, cardName, [{ playerId: player.id, name: player.name, label: '6 dice vs the omen count',
-        rolls, total, outcome: `${total} vs ${game.omenCount} omens. ${lines.join(' ')}`.trim() }]);
-      return { needsInteraction: false };
+      game.pendingEventRoll = {
+        type: 'single', playerId: player.id, stat: null, dice: effects.roll.dice, note: '', cardName,
+        thresholds: [{ min: game.omenCount, max: 99, effects: effects.if_gte }, { min: 0, max: game.omenCount - 1, effects: effects.if_lt }],
+      };
+      return { needsInteraction: true, interaction: { kind: 'roll', stat: null, dice: effects.roll.dice, prompt: 'Roll 6 dice' } };
     }
 
     // jonah_s_turn: puzzle box check
     if (cond.any_player_has_item === 'puzzle_box') {
       const holder = game.players.find(p => p.items.includes('puzzle_box'));
       if (holder) {
-        const idx = holder.items.indexOf('puzzle_box');
-        holder.items.splice(idx, 1);
+        useUp(game, holder, 'puzzle_box');
         const itemId = game.decks.item.shift();
-        if (itemId) holder.items.push(itemId);
+        if (itemId) gainItem(game, holder, itemId);
         adjustStat(player, 'sanity', 1, game.hauntTriggered);
         addLog(game, `Jonah's Turn: Puzzle Box discarded, ${holder.name} draws an item, ${player.name} gains 1 Sanity.`);
       } else {
-        const { total } = rollDice(1);
-        if (total > 0) {
-          game.pendingDamage = { playerId: player.id, type:'mental', amount:total, remaining:total };
-        }
-        addLog(game, `No Puzzle Box found — ${player.name} takes ${total} mental damage.`);
+        addLog(game, 'Nobody has the Puzzle Box.');
+        damageDie(game, player, 'mental', 1);
       }
       return { needsInteraction: false };
     }
@@ -1553,47 +1821,17 @@ function executeEventEffect(game, player, effects, card) {
   // ── npc_attack: the player on your right rolls for it, you defend ─────
   if (type === 'npc_attack') {
     startNpcAttack(game, player, { name: effects.name || cardName, dice: effects.attackValue || 4,
-      onDamage: effects.on_damage, endTurnAfter: true });
+      onDamage: effects.on_damage, drawnBy: player.id, endTurnAfter: true });
     return { needsInteraction: true, interaction: { kind: 'sequence' } };
   }
 
   // ── multi_stat_roll (hanged_men) ──────────────────────────────────────
   if (type === 'multi_stat_roll') {
-    const stats     = effects.stats || ['speed','might','sanity','knowledge'];
-    const threshold = effects.threshold || 2;
-    let allPassed   = true;
-    const hmEntries = [];
-    for (const stat of stats) {
-      const { rolls, total, label } = rollTrait(game, player, stat);
-      let outcome = `Passed (needs ${threshold}+).`;
-      if (total < threshold) {
-        applyStatEffect(game, player, { type:'stat_loss', stat, amount:1 });
-        allPassed = false;
-        outcome = `Fails (needs ${threshold}+) — loses 1 ${stat}.`;
-        addLog(game, `${player.name} fails ${stat} roll (${total} < ${threshold}) — loses 1.`);
-      }
-      hmEntries.push({ playerId: player.id, name: `${player.name} — ${capWord(stat)}`,
-        label, rolls, total, outcome });
-    }
-    recordRoll(game, cardName, hmEntries);
-    if (allPassed) {
-      addLog(game, `${player.name} passes all rolls — gains 1 in a trait of their choice.`);
-      game.pendingChoice = {
-        playerId: player.id,
-        prompt: 'You passed all rolls! Gain 1 in a trait:',
-        choices: stats.map(s => ({ id: s, label: s.charAt(0).toUpperCase()+s.slice(1) })),
-        branches: Object.fromEntries(stats.map(s => [s, {
-          type: 'auto',
-          effects: [{ type:'stat_gain', stat:s, amount:1 }]
-        }])),
-        cardName,
-      };
-      return {
-        needsInteraction: true,
-        interaction: { kind:'choice', prompt: game.pendingChoice.prompt, choices: game.pendingChoice.choices }
-      };
-    }
-    return { needsInteraction: false };
+    // One roll at a time, so items can be used on each; nextHangedRoll carries on
+    game.pendingEventRoll = { cardName, drawnBy: player.id, playerId: player.id,
+      chain: { stats: [...(effects.stats || ['speed','might','sanity','knowledge'])], need: effects.threshold || 2, entries: [] } };
+    nextHangedRoll(game, player);
+    return { needsInteraction: true, interaction: { kind: 'roll' } };
   }
 
   // ── conditional_roll (footsteps, groundskeeper) ───────────────────────
@@ -1605,7 +1843,7 @@ function executeEventEffect(game, player, effects, card) {
     const cardMod = pen && here?.tileId === pen.room ? { label: here.tileDef.name, amount: -pen.penalty_dice } : null;
     const extra   = roll?.bonus_if_room;
     const inBonus = extra && here?.tileId === extra.room;
-    const { dice, note } = stat ? traitDice(game, player, stat, cardMod)
+    const { dice, note } = stat ? eventDice(game, { stat, cardMod, drawnBy: player.id }, player)
       : { dice: (roll?.dice || 2) + (inBonus ? extra.bonus_dice : 0), note: inBonus ? `${here.tileDef.name} +${extra.bonus_dice}` : '' };
     game.pendingEventRoll = {
       type: 'single',
@@ -1613,6 +1851,8 @@ function executeEventEffect(game, player, effects, card) {
       stat: stat || null,
       dice,
       note,
+      cardMod,
+      drawnBy: player.id,
       thresholds: roll?.thresholds || effects.thresholds || [],
       cardName,
     };
@@ -1632,6 +1872,13 @@ function executeEventEffect(game, player, effects, card) {
 // ══════════════════════════════════════════════════════════════════════════
 io.on('connection', (socket) => {
   console.log(`[socket] connected: ${socket.id}`);
+
+  // Someone deciding on a reroll can't do anything else until they have
+  socket.use(([event, data, callback], next) => {
+    const held = getPlayerByToken(data?.token)?.player.heldRoll;
+    if (!held || ['game:reroll', 'game:keepRoll', 'game:rejoin'].includes(event)) return next();
+    if (typeof callback === 'function') callback({ok:false,error:'Decide about your roll first.'});
+  });
 
   socket.on('game:create', ({ playerName }, callback) => {
     const code=generateCode(), playerId=uuidv4(), token=uuidv4();
@@ -1708,8 +1955,9 @@ io.on('connection', (socket) => {
     if (hasDebuff(player, 'grave_dirt')) {
       // The damage comes first and may lower Speed; applyDamage starts the turn once it's taken
       game.startingTurn = player.id;
-      queueDamage(game, { playerId: player.id, type: 'physical', amount: 1, remaining: 1 });
-      addLog(game, `Grave Dirt: ${player.name} takes 1 physical damage at the start of their turn.`);
+      addLog(game, `Grave Dirt: 1 physical damage for ${player.name} at the start of their turn.`);
+      dealDamage(game, player, 'physical', 1);
+      if (!game.pendingDamage) moves = beginTurn(game, player);
     } else {
       moves = beginTurn(game, player);
     }
@@ -1740,9 +1988,10 @@ io.on('connection', (socket) => {
       return callback({ok:false,error:`You must be in the same room as ${target.name}.`});
     if ((game.freeAttempts || []).includes(target.id))
       return callback({ok:false,error:'That was already tried this turn.'});
+    const roll = rollTrait(game, player, 'might', self ? 'Breaking free' : `Freeing ${target.name}`, `Needs ${FREE_TARGET} or more.`);
+    if (!roll) return pauseForReroll(game, player, 'game:freeAttempt', { targetId }, callback);
+    const { rolls, total, label, tag, diceList } = roll;
     (game.freeAttempts = game.freeAttempts || []).push(target.id);
-
-    const { rolls, total, label, tag } = rollTrait(game, player, 'might');
     const freed = total >= FREE_TARGET;
     let outcome;
     if (freed) {
@@ -1758,7 +2007,7 @@ io.on('connection', (socket) => {
         (fails >= FREE_MAX_FAILS ? ` ${target.name} will break free at the start of their next turn.` : '') +
         (self ? '' : ` ${player.name} can't move again this turn.`);
     }
-    addLog(game, `${player.name} tries to ${self ? 'break free' : `free ${target.name}`}: Might${tag} ${total} (${rolls.join(', ')}), needs ${FREE_TARGET}+. ${outcome}`);
+    addLog(game, `${player.name} tries to ${self ? 'break free' : `free ${target.name}`}: Might${tag} ${total} (${diceList}), needs ${FREE_TARGET}+. ${outcome}`);
     recordRoll(game, `${STUCK[kind].label}: ${self ? 'breaking free' : `freeing ${target.name}`}`,
       [{ playerId: player.id, name: player.name, label: `${label} — need ${FREE_TARGET}+`, rolls, total, outcome }], true);
     touchGame(game); saveGame(game);
@@ -1990,11 +2239,13 @@ io.on('connection', (socket) => {
         return;
       }
       if (seq.step === 'roll') {
-        const { rolls, total, tag } = rollTrait(game, player, 'speed');
-        seq.rollResult = { rolls, total };
+        const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+        if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+        const { rolls, total, bonus, called, tag, diceList } = roll;
+        seq.rollResult = { rolls, total, bonus, called };
         seq.passed = total >= 5;
         seq.step = 'result';
-        addLog(game, `${player.name} rolls Speed${tag} — ${total} (${rolls.join(', ')}) vs 5+: ${seq.passed ? 'SAFE' : 'FAIL'}.`);
+        addLog(game, `${player.name} rolls Speed${tag} — ${total} (${diceList}) vs 5+: ${seq.passed ? 'SAFE' : 'FAIL'}.`);
         saveGame(game);
         callback({ok:true, step:'result', rolls, total, passed:seq.passed});
         broadcastState(game);
@@ -2039,12 +2290,8 @@ io.on('connection', (socket) => {
         seq.destPos = destPos;
         seq.landedTileName = landedTileName;
         player.position = destPos;
-        const { total: dmgTotal } = rollDice(1);
+        const dmgTotal = damageDie(game, player, 'physical', 1);
         seq.fallDamage = dmgTotal;
-        if (dmgTotal > 0) {
-          game.pendingDamage = { playerId:player.id, type:'physical', amount:dmgTotal, remaining:dmgTotal };
-          addLog(game, `${player.name} takes ${dmgTotal} physical damage from the fall.`);
-        }
         addLog(game, `${player.name} crashes through to the ${landedTileName}!`);
         saveGame(game);
         callback({ok:true, step:'fall', destPos, landedTileName, fallDamage:dmgTotal});
@@ -2064,8 +2311,10 @@ io.on('connection', (socket) => {
     // ── Barrier crossing (Tower / Catacombs / Chasm) ─────────────────────
     if (seq.type === 'barrier_cross') {
       if (seq.step === 'roll') {
-        const { rolls, total, tag } = rollTrait(game, player, seq.stat);
-        seq.rollResult = { rolls, total };
+        const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+        if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+        const { rolls, total, bonus, called, tag } = roll;
+        seq.rollResult = { rolls, total, bonus, called };
         seq.passed = total >= seq.target;
         seq.step = 'result';
         game.barrierAttempted = true;
@@ -2093,8 +2342,10 @@ io.on('connection', (socket) => {
     // ── Exit roll (Attic / Pentagram Chamber / Junk Room / Graveyard) ────
     if (seq.type === 'exit_roll') {
       if (seq.step === 'roll') {
-        const { rolls, total, tag } = rollTrait(game, player, seq.stat);
-        seq.rollResult = { rolls, total };
+        const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+        if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+        const { rolls, total, bonus, called, tag } = roll;
+        seq.rollResult = { rolls, total, bonus, called };
         seq.passed = total >= seq.target;
         seq.step = 'result';
         if (seq.passed) {
@@ -2127,9 +2378,11 @@ io.on('connection', (socket) => {
 
     // ── Mystic Elevator: roll 2 dice for the destination floor ───────────
     if (seq.type === 'elevator' && seq.step === 'roll') {
-      const { rolls, total } = rollDice(2);
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      const { rolls, total, diceList } = roll;
       seq.rollResult = { rolls, total };
-      addLog(game, `${player.name} rolls ${total} (${rolls.join(', ')}) for the Mystic Elevator.`);
+      addLog(game, `${player.name} rolls ${total} (${diceList}) for the Mystic Elevator.`);
       if (total === 0) {
         // Everyone riding the elevator takes the damage
         game.players
@@ -2154,11 +2407,13 @@ io.on('connection', (socket) => {
     // ── Unseen attacker: attacker rolls, then defender rolls ─────────────
     if (seq.type === 'npc_attack') {
       if (seq.step === 'attacker_roll') {
-        const { rolls, total } = rollDice(seq.dice);
-        seq.attackRoll = { rolls, total };
+        const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+        if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+        const { rolls, total, called, label, diceList } = roll;
+        seq.attackRoll = { rolls, total, called, label };
         seq.step     = 'defender_roll';
         seq.playerId = seq.defenderId;            // now it's the defender's turn to roll
-        addLog(game, `${player.name} rolls ${total} (${rolls.join(', ')}) for ${seq.name}.`);
+        addLog(game, `${player.name} rolls ${total} (${diceList}) for ${seq.name}.`);
         saveGame(game);
         callback({ok:true, step:'defender_roll', rolls, total});
         broadcastState(game);
@@ -2167,13 +2422,14 @@ io.on('connection', (socket) => {
       if (seq.step === 'defender_roll') {
         const def = game.players.find(q => q.id === seq.defenderId);
         const atk = game.players.find(q => q.id === seq.attackerId);
-        const { rolls, total, label } = rollTrait(game, def, seq.defendStat);
+        const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+        if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+        const { rolls, total, label, diceList } = roll;
         const hit = seq.attackRoll.total;
         let outcome;
         if (hit > total) {
-          const dmg = hit - total;
-          queueDamage(game, { playerId: def.id, type: seq.damageType, amount: dmg, remaining: dmg });
-          outcome = `${seq.name} wins by ${dmg}. ${def.name} must take ${dmg} ${seq.damageType} damage.`;
+          const dmg = dealDamage(game, def, seq.damageType, hit - total);
+          outcome = `${seq.name} wins by ${hit - total}. ${def.name} ${dmg ? `must take ${dmg} ${seq.damageType} damage` : 'takes no damage'}${dmg < hit - total ? ' (Armor absorbs 1)' : ''}.`;
           for (const eff of (seq.onDamage || [])) {
             if (eff.target === 'spear_holder') {
               const holder = game.players.find(q => q.items.includes('omen_spear') && q.id !== def.id);
@@ -2188,9 +2444,9 @@ io.on('connection', (socket) => {
         } else {
           outcome = `${def.name} fends off the attack.`;
         }
-        addLog(game, `${def.name} defends with ${total} (${rolls.join(', ')}) against ${hit}. ${outcome}`);
+        addLog(game, `${def.name} defends with ${total} (${diceList}) against ${hit}. ${outcome}`);
         recordRoll(game, `${seq.name} attacks ${def.name}`, [
-          { playerId: atk.id, name: atk.name, label: `${seq.name} — attack (${seq.dice} dice)`, rolls: seq.attackRoll.rolls, total: hit, outcome: '' },
+          { playerId: atk.id, name: atk.name, label: `${seq.name} — attack (${seq.attackRoll.label})`, rolls: seq.attackRoll.rolls, total: hit, outcome: '' },
           { playerId: def.id, name: def.name, label: `Defends with ${label}`, rolls, total, outcome },
         ], true);
         game.pendingSequence = null;
@@ -2202,9 +2458,33 @@ io.on('connection', (socket) => {
       }
     }
 
+    // ── Music Box: Sanity 4+ or your turn ends ───────────────────────────
+    if (seq.type === 'music_box') {
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      const { rolls, total, label, tag, diceList } = roll;
+      const safe = total >= 4, drops = !safe && player.items.includes('music_box');
+      const outcome = safe ? `${player.name} resists the music.`
+        : `${player.name} is mesmerized${drops ? ', drops the Music Box' : ''} and their turn ends.`;
+      addLog(game, `Music Box: ${player.name} rolls Sanity${tag} ${total} (${diceList}), needs 4+. ${outcome}`);
+      recordRoll(game, 'Music Box', [{ playerId: player.id, name: player.name, label: `${label} — need 4+`, rolls, total, outcome }], true);
+      if (drops) {
+        const tile = tileAt(game, player.position);
+        loseItem(game, player, 'music_box');
+        (tile.droppedItems = tile.droppedItems || []).push('music_box');
+      }
+      game.pendingSequence = null;
+      if (!safe) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true, step:'done'});
+      return broadcastState(game);
+    }
+
     // ── Vault sequence ───────────────────────────────────────────────────
     if (seq.type === 'vault_attempt') {
-      const { rolls, total, label } = rollTrait(game, player, 'knowledge');
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      const { rolls, total, label, diceList } = roll;
       const tile = tileAt(game, player.position);
       let opened = false, empty = false, outcome;
       if (tile?.vaultEmpty) {
@@ -2216,14 +2496,14 @@ io.on('connection', (socket) => {
         const names = [];
         for (let i = 0; i < 2; i++) {
           const itemId = game.decks.item.shift();
-          if (itemId) { player.items.push(itemId); names.push(cardName(itemId)); }
+          if (itemId) { gainItem(game, player, itemId); names.push(cardName(itemId)); }
         }
         opened  = true;
         outcome = `The Vault opens! You find: ${names.join(' and ') || 'nothing (the item deck is empty)'}.`;
       } else {
         outcome = `${total} is less than 6 — the Vault stays locked. You can try again next turn.`;
       }
-      addLog(game, `${player.name} attempts to open the Vault — ${total} (${rolls.join(', ')}) vs Knowledge 6+. ${outcome}`);
+      addLog(game, `${player.name} attempts to open the Vault — ${total} (${diceList}) vs Knowledge 6+. ${outcome}`);
       recordRoll(game, 'Opening the Vault', [{ playerId: player.id, name: player.name,
         label: `${label} — need 6+`, rolls, total, outcome }]);
       game.pendingSequence = null;
@@ -2467,10 +2747,107 @@ io.on('connection', (socket) => {
     const idx  = (here?.droppedItems || []).indexOf(itemId);
     if (idx === -1)                        return callback({ok:false,error:'That item is not in this room.'});
     here.droppedItems.splice(idx, 1);
-    player.items.push(itemId);
     addLog(game, `${player.name} picks up the ${cardName(itemId)} in the ${here.tileDef.name}.`);
-    const gain = TRAITS_WITH_ITEM[itemId];
-    if (gain) applyStatEffect(game, player, { type: 'stat_gain', stat: gain[0], amount: gain[1] });
+    gainItem(game, player, itemId);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Reroll dice just rolled, or keep them ──────────────────────────────
+  // With `kept` set, the request that made the roll runs again and picks up the dice.
+  const keepRoll = (player, callback) => {
+    const { event, args } = player.heldRoll.resume;
+    player.heldRoll.kept = true;
+    socket.listeners(event)[0]({ token: player.token, ...args }, callback);
+    if (player.heldRoll?.kept) player.heldRoll = null;   // refused after all: don't carry the dice into another roll
+  };
+  socket.on('game:keepRoll', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    if (!found.player.heldRoll) return callback({ok:false,error:'There is no roll to keep.'});
+    keepRoll(found.player, callback);
+  });
+  socket.on('game:reroll', ({ token, itemId, dice }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found, held = player.heldRoll;
+    if (!held)                                       return callback({ok:false,error:'There is no roll to change.'});
+    if (!rerollItems(game, player).includes(itemId)) return callback({ok:false,error:"You can't use that now."});
+    const picked = [...new Set(Array.isArray(dice) ? dice : [])].filter(i => Number.isInteger(i) && i >= 0 && i < held.rolls.length);
+    if (!picked.length)                              return callback({ok:false,error:'Pick the dice to reroll.'});
+    if (itemId === 'rabbits_foot' && picked.length > 1) return callback({ok:false,error:"The Rabbit's Foot rerolls 1 die."});
+    if (itemId === 'lucky_stone') useUp(game, player, itemId);
+    else (game.itemsUsed = game.itemsUsed || []).push(itemId);
+    const before = held.rolls.join(', ');
+    const fresh  = rollDice(picked.length).rolls;
+    picked.forEach((i, n) => { held.rolls[i] = fresh[n]; });
+    addLog(game, `${player.name} uses the ${cardName(itemId)}: ${before} becomes ${held.rolls.join(', ')} (${heldTotal(held)}).`);
+    if (!rerollItems(game, player).length) return keepRoll(player, callback);
+    touchGame(game); saveGame(game);
+    callback({ok:true, paused:true});
+    broadcastState(game);
+  });
+
+  // ── Use an item (see itemUse for when and on whom) ─────────────────────
+  socket.on('game:useItem', ({ token, itemId, targetId, number }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!player.items.includes(itemId)) return callback({ok:false,error:'You do not have that item.'});
+    const use = itemUse(game, player, itemId);
+    if (!use)      return callback({ok:false,error:"That item can't be used like this."});
+    if (use.error) return callback({ok:false,error:use.error});
+    if (use.targets && !use.targets.some(t => t.id === targetId))
+      return callback({ok:false,error:"You can't use it on that explorer."});
+    if (use.numbers && !use.numbers.includes(number))
+      return callback({ok:false,error:'Pick a number from 0 to 8.'});
+    const target = use.targets ? game.players.find(p => p.id === targetId) : player;
+    const onWhom = target.id === player.id ? '' : ` on ${target.name}`;
+
+    if (itemId === 'adrenaline') {
+      useUp(game, player, itemId);
+      player.rollBonus = 4;
+      addLog(game, `${player.name} uses the Adrenaline Shot: +4 to their next trait roll.`);
+    } else if (itemId === 'angel_feather') {
+      useUp(game, player, itemId);
+      player.calledTotal = number;
+      addLog(game, `${player.name} uses the Angel Feather: their next roll will be ${number}.`);
+    } else if (itemId === 'idol') {
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      player.extraDice = 2;
+      addLog(game, `${player.name} rubs the Idol: 2 more dice on their next roll.`);
+      applyStatEffect(game, player, { type: 'stat_loss', stat: 'sanity', amount: 1 });
+    } else if (itemId === 'music_box') {
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      game.musicOpen = !game.musicOpen;
+      addLog(game, `${player.name} ${game.musicOpen ? 'opens' : 'closes'} the Music Box.`);
+    } else if (itemId === 'medical_kit' || itemId === 'puzzle_box') {
+      const roll = rollTrait(game, player, 'knowledge', cardName(itemId) + onWhom,
+        itemId === 'puzzle_box' ? 'Needs 6 or more.' : '8+: 3 points. 6-7: 2 points. 4-5: 1 point. 0-3: nothing.');
+      if (!roll) return pauseForReroll(game, player, 'game:useItem', { itemId, targetId }, callback);
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      const { rolls, total, label, tag, diceList } = roll;
+      const lines = [];
+      if (itemId === 'puzzle_box') {
+        addLog(game, `${player.name} tries to open the Puzzle Box: Knowledge${tag} ${total} (${diceList}), needs 6+.`);
+        if (total >= 6) {
+          useUp(game, player, itemId);
+          lines.push('The box opens!', ...captureLog(game, () => applyStatEffect(game, player, { type: 'draw_item', count: 2 })));
+        } else lines.push("It won't open. You can try again next turn.");
+      } else {
+        const points = total >= 8 ? 3 : total >= 6 ? 2 : total >= 4 ? 1 : 0;
+        addLog(game, `${player.name} uses the Medical Kit${onWhom}: Knowledge${tag} ${total} (${diceList}).`);
+        lines.push(points ? `Up to ${points} point${points > 1 ? 's' : ''} of healing.` : 'Nothing happens.',
+          ...captureLog(game, () => spendHealing(game, player, target, points)));
+      }
+      recordRoll(game, `${cardName(itemId)}${onWhom}`, [{ playerId: player.id, name: player.name,
+        label: label + (itemId === 'puzzle_box' ? ' — need 6+' : ''), rolls, total, outcome: lines.join(' ') }], !!onWhom);
+    } else {
+      useUp(game, player, itemId);
+      addLog(game, `${player.name} uses the ${cardName(itemId)}${onWhom}.`);
+      HEAL_ITEMS[itemId].stats.forEach(s => { const n = belowStart(target, s); if (n) raiseTrait(game, target, s, n); });
+    }
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -2530,9 +2907,11 @@ io.on('connection', (socket) => {
 
     // Omen: increment count, then haunt roll
     if (pc.cardType === 'omen') {
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:resolveCard', {}, callback);
       game.pendingCard = null;
       addLog(game, `${player.name} resolves the Omen: ${pc.card?.name}.`);
-      const result = performHauntRoll(game, player);
+      const result = performHauntRoll(game, player, roll);
       touchGame(game); saveGame(game);
       callback({ok:true, hauntTriggered: result.haunted});
       if (!result.haunted) { advanceTurn(game); broadcastState(game); }
@@ -2600,14 +2979,14 @@ io.on('connection', (socket) => {
       ? game.players.find(p => p.id === player.id)
       : game.players.find(p => p.id === per.playerId);
 
-    // Single rolls fix their dice when the card is read; group rolls look them up per explorer
-    const { dice: diceCount, note = '' } = per.dice != null ? per : traitDice(game, target, stat);
-    const { rolls, total } = rollDice(diceCount);
+    const res = makeRoll(game, target, player.heldRoll || owedRoll(game, target));
+    if (!res) return pauseForReroll(game, player, 'game:eventRoll', {}, callback);
+    const { rolls, total, bonus, called, label, diceList, tag } = res;
 
     if (per.type === 'group') {
-      per.results[player.id] = { rolls, total, dice: diceCount, note };
+      per.results[player.id] = { rolls, total, bonus, called, label };
       per.pending = per.pending.filter(id => id !== player.id);
-      addLog(game, `${player.name} rolls ${total} (${rolls.join(',')}).`);
+      addLog(game, `${player.name} rolls ${total} (${diceList})${tag}.`);
 
       if (per.pending.length === 0) {
         // All rolled — apply effects per player
@@ -2617,7 +2996,7 @@ io.on('connection', (socket) => {
           if (!p2) continue;
           const lines = captureLog(game, () => applyThresholdEffects(game, p2, per.thresholds, res.total, per.cardName));
           entries.push({ playerId: pid, name: p2.name,
-            label: per.stat ? `${capWord(per.stat)} (${diceText(res.dice, res.note)})` : diceText(res.dice),
+            label: res.label,
             rolls: res.rolls, total: res.total, outcome: lines.join(' ') });
         }
         recordRoll(game, per.cardName, entries);
@@ -2633,12 +3012,19 @@ io.on('connection', (socket) => {
       }
     } else {
       // Single player roll
-      addLog(game, `${player.name} rolls ${stat ? stat : ''} — ${total} (${rolls.join(',')}).`);
+      addLog(game, `${player.name} rolls ${stat ? stat : ''} — ${total} (${diceList})${tag}.`);
       console.log(`[eventRoll] single: player=${player.name} stat=${stat} total=${total} thresholds=${per.thresholds.length}`);
       const lines = captureLog(game, () => applyThresholdEffects(game, target, per.thresholds, total, per.cardName));
-      recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name,
-        label: stat ? `${capWord(stat)} (${diceText(diceCount, note)})` : diceText(diceCount, note),
-        rolls, total, outcome: lines.join(' ') }], affectsOthers(per.thresholds, total));
+      if (per.chain) {
+        const passed = total >= per.chain.need;
+        per.chain.entries.push({ playerId: target.id, name: `${target.name} — ${capWord(stat)}`, trait: capWord(stat), passed, label, rolls, total,
+          outcome: passed ? `Passed (needs ${per.chain.need}+).` : `Fails (needs ${per.chain.need}+). ${lines.join(' ')}` });
+        if (!nextHangedRoll(game, target) && !game.pendingChoice) advanceTurn(game);
+        saveGame(game);
+        callback({ok:true, total, rolls});
+        return broadcastState(game);
+      }
+      recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name, label, rolls, total, outcome: lines.join(' ') }], affectsOthers(per.thresholds, total));
       game.pendingEventRoll = null;
       console.log(`[eventRoll] after apply: pendingDamage=${!!game.pendingDamage} pendingChoice=${!!game.pendingChoice}`);
       if (startPatioPlacement(game)) {
@@ -2663,6 +3049,16 @@ io.on('connection', (socket) => {
     if (game.pendingChoice.playerId !== player.id) return callback({ok:false,error:'Not your choice.'});
 
     const pc = game.pendingChoice;
+    if (pc.heal) {   // Medical Kit: one point at a time, and your turn carries on
+      if (!pc.choices.some(c => c.id === choiceId)) return callback({ok:false,error:'Pick one of the traits shown.'});
+      const target = game.players.find(p => p.id === pc.heal.targetId);
+      game.pendingChoice = null;
+      raiseTrait(game, target, choiceId, 1);
+      spendHealing(game, player, target, pc.heal.points - 1);
+      touchGame(game); saveGame(game);
+      broadcastState(game);
+      return callback({ok:true});
+    }
     game.pendingChoice = null;
     addLog(game, `${player.name} chooses: ${choiceId}.`);
 
@@ -2705,17 +3101,15 @@ io.on('connection', (socket) => {
       return callback({ok:true});
     }
 
-    player.items.splice(idx, 1);
-    // Put it back on the item deck (shuffled in)
-    const pos = Math.floor(Math.random() * (game.decks.item.length + 1));
-    game.decks.item.splice(pos, 0, itemId);
-
-    addLog(game, `${player.name} discards ${itemId} back to the item deck.`);
+    if (!isItemCard(itemId)) return callback({ok:false,error:'It has to be an item card, not an omen.'});
+    addLog(game, `${player.name} shuffles the ${cardName(itemId)} back into the item deck.`);
+    loseItem(game, player, itemId);
+    shuffleIntoDeck(game, itemId);
 
     // Apply any follow-up effect (e.g. gain 1 Knowledge)
     const followUp = game.pendingItemDiscard.followUp;
     game.pendingItemDiscard = null;
-    if (followUp) executeEventEffect(game, player, followUp, '');
+    if (followUp) applyStatEffect(game, player, followUp);
 
     advanceTurn(game); touchGame(game); saveGame(game);
     callback({ok:true});

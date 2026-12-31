@@ -35,7 +35,7 @@ test('room prompts, and what other players see', async () => {
 
   assert.match(show({ type: 'barrier_cross', stat: 'speed' }, ann.id), /Roll Speed \(5 dice: Blessing \+1\)/);
   assert.match(show({ type: 'exit_roll', stat: 'might' }, ann.id), /Roll Might \(5 dice: Blessing \+1\)/);
-  assert.match(show({ type: 'npc_attack', step: 'defender_roll', defenderId: ann.id, attackerId: bob.id, name: 'X', attackRoll: { rolls: [1], total: 1 } }, ann.id),
+  assert.match(show({ type: 'npc_attack', step: 'defender_roll', defendStat: 'might', defenderId: ann.id, attackerId: bob.id, name: 'X', attackRoll: { rolls: [1], total: 1 } }, ann.id),
     /Defend: roll Might \(5 dice: Blessing \+1\)/);
   // Bob watches Ann roll: he must see her dice, not his own
   assert.match(show({ type: 'vault_attempt' }, bob.id), /Knowledge \(5 dice: Blessing \+1\)/);
