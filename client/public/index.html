@@ -420,6 +420,10 @@
       font-size: 13px; font-weight: bold; cursor: pointer; display: none;
     }
     .vault-btn.visible { display: block; }
+    .vault-btn:disabled { opacity: 0.5; cursor: default; }
+    .stuck-badge { font-size: 10px; color: #e0b070; border: 1px solid #e0b070; border-radius: 3px; padding: 0 4px; margin-left: 3px; }
+    .player-token.stuck { outline: 2px dashed #e0e0e0; outline-offset: 1px; }
+    .player-token.stuck::after { content: attr(data-stuck); position: absolute; left: 50%; top: -19px; transform: translateX(-50%); font-size: 12px; }
 
     /* Event interaction modal */
     .event-modal {
@@ -980,7 +984,8 @@ function renderHUD(state) {
     movesLabel.textContent = isMyTurn ? 'your turn — start!' : 'waiting…';
   } else {
     movesEl.textContent    = state.movesRemaining;
-    movesLabel.textContent = `move${state.movesRemaining !== 1 ? 's' : ''} remaining`;
+    movesLabel.textContent = isMyTurn && me?.stuck?.length ? `${me.stuck[0].text} — can't act`
+      : `move${state.movesRemaining !== 1 ? 's' : ''} remaining`;
   }
 
   const rollBtn    = document.getElementById('btn-roll');
@@ -1003,7 +1008,8 @@ function renderHUD(state) {
 
   // Vault button — show only when active player is standing in an unopened vault
   const vaultBtn = document.getElementById('btn-vault');
-  if (isMyTurn && state.movesRemaining !== null && !hasInteraction && !state.pendingCard) {
+  const amStuck = !!me?.stuck?.length;
+  if (isMyTurn && state.movesRemaining !== null && !hasInteraction && !state.pendingCard && !amStuck) {
     const myPos  = me?.position;
     const myTile = myPos ? state.board[myPos.floor]?.[`${myPos.x},${myPos.y}`] : null;
     if (myTile?.tileDef?.special === 'vault' && !myTile.vaultEmpty && !state.vaultAttempted) {
@@ -1019,7 +1025,29 @@ function renderHUD(state) {
   const ta = document.getElementById('token-actions');
   ta.innerHTML = '';
   const myT = me ? state.board[me.position.floor]?.[`${me.position.x},${me.position.y}`] : null;
-  if (myT && isMyTurn && state.movesRemaining !== null && !hasInteraction && !state.pendingCard && !state.pendingDamage) {
+  const canAct = myT && isMyTurn && state.movesRemaining !== null && !hasInteraction && !state.pendingCard && !state.pendingDamage;
+  // Stuck explorers in my room (if I'm the one stuck, I can only try to free myself)
+  if (canAct) {
+    for (const p of state.players) {
+      if (!p.stuck?.length || p.status !== 'alive') continue;
+      const self = p.id === me.id;
+      if (self ? !state.startedStuck : amStuck) continue;
+      if (p.position.floor !== me.position.floor || p.position.x !== me.position.x || p.position.y !== me.position.y) continue;
+      const tried = (state.freeAttempts || []).includes(p.id);
+      const b = document.createElement('button');
+      b.className = 'vault-btn visible free-btn';
+      b.disabled  = tried;
+      b.textContent = `${STUCK_ICONS[p.stuck[0].kind]} ${self ? 'Try to break free' : `Try to free ${p.name}`} ` +
+        (tried ? '— already tried this turn' : `(Might 4+, ${traitDiceText(me, 'might')})`);
+      if (!self && !tried) b.title = "If you fail, you can't move for the rest of this turn.";
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        socket.emit('game:freeAttempt', { token: session.token, targetId: p.id }, (res) => { if (!res.ok) { console.warn(res.error); b.disabled = false; } });
+      });
+      ta.appendChild(b);
+    }
+  }
+  if (canAct && !amStuck) {
     const used = state.tokenUsed || [];
     const actions = { safe: ['🔒', 'Open the Safe (Knowledge roll)'], closet: ['🚪', 'Open the Closet (roll 2 dice)'], skeletons: ['💀', 'Search the Skeletons (Sanity roll)'] };
     for (const [kind, [icon, label]] of Object.entries(actions)) {
@@ -1058,7 +1086,7 @@ function renderHUD(state) {
   // Mystic Slide token in my room
   const slideTile = me ? state.board[me.position.floor]?.[`${me.position.x},${me.position.y}`] : null;
   document.getElementById('btn-slide').classList.toggle('visible', !!(isMyTurn && state.movesRemaining !== null && !hasInteraction &&
-    !state.pendingCard && !state.pendingDamage && slideTile?.tokens?.includes('slide') && !state.slideAttempted));
+    !state.pendingCard && !state.pendingDamage && slideTile?.tokens?.includes('slide') && !state.slideAttempted && !amStuck && !state.moveLocked));
 
   // Show/hide sequence modal
   showSequenceModal(state);
@@ -1144,6 +1172,7 @@ function renderHUD(state) {
           ${isMe ? `<span style="color:var(--gold-bright);font-size:10px">(you)</span>` : ''}
           ${!p.connected ? `<span style="color:#e74c3c;font-size:10px">⚡</span>` : ''}
           ${(p.activeDebuffs || []).includes('lights_out') ? `<span title="Lights Out: only 1 move per turn" style="font-size:11px">💡✖</span>` : ''}
+          ${(p.stuck || []).map(s => `<span class="stuck-badge" title="${stuckTitle(s)}">${STUCK_ICONS[s.kind]} stuck</span>`).join('')}
         </div>
         <span class="hud-player-chevron">▼</span>
       </div>
@@ -1328,7 +1357,7 @@ function renderBoard(state) {
 
     // Gallery: optionally jump down to the Ballroom (once it has been discovered)
     if (special === 'gallery_fall' && isMyTile && isMyTurn && state.movesRemaining !== null &&
-        !state.pendingCard && !state.pendingSequence && !state.pendingDamage &&
+        !state.pendingCard && !state.pendingSequence && !state.pendingDamage && !me.stuck?.length && !state.moveLocked &&
         Object.values(state.board.ground || {}).some(t => t.tileId === 'ballroom')) {
       const gb = document.createElement('button');
       gb.className   = 'stair-btn';
@@ -1395,6 +1424,10 @@ function renderBoard(state) {
     token.style.top  = (py + TILE_SIZE / 2 - 9 + row * spacing - (sameRoom.length > 1 ? spacing/2 : 0)) + 'px';
     token.textContent = p.name[0].toUpperCase();
     token.title = p.name;
+    if (p.stuck?.length) {
+      token.classList.add('stuck');
+      token.dataset.stuck = STUCK_ICONS[p.stuck[0].kind];
+    }
     canvas.appendChild(token);
   });
 }
@@ -1454,6 +1487,8 @@ function showRollResult(state) {
 // Dice counts come from the server, which knows about Drip, Smoke and Blessing
 const diceText = (dice, note) => `${dice ?? '?'} ${dice === 1 ? 'die' : 'dice'}${note ? `: ${escHtml(note)}` : ''}`;
 const traitDiceText = (player, stat) => { const d = player?.traitDice?.[stat]; return diceText(d?.dice, d?.note); };
+const STUCK_ICONS = { webs: '🕸', debris: '🪨' };
+const stuckTitle  = (s) => `${cap(s.text)}. Failed attempts to free: ${s.fails} of 3.`;
 const cap = (w) => (w || '').charAt(0).toUpperCase() + (w || '').slice(1);
 
 // Advance a roll→result sequence; if the server says to retry the interrupted move, do it

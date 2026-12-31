@@ -1,31 +1,8 @@
 // Draws the real client page in jsdom, with a fake socket, and reads the roll prompts.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const fs   = require('fs');
-const path = require('path');
-const { JSDOM } = require('jsdom');
-const { newGame, enterRoom, setTrait, holdEvent, publicState, shutdown } = require('./helpers');
+const { newGame, enterRoom, setTrait, holdEvent, view, shutdown } = require('./helpers');
 after(shutdown);
-
-const HTML = fs.readFileSync(path.join(__dirname, '../client/public/index.html'), 'utf8')
-  .replace('<script src="/socket.io/socket.io.js"></script>', '');
-
-function view(game, playerId) {
-  const handlers = {}, errors = [];
-  const dom = new JSDOM(HTML, {
-    url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
-    beforeParse(window) {
-      window.localStorage.setItem('betrayal_session', JSON.stringify({ token: 't', playerId, code: game.code }));
-      window.io = () => ({ on: (e, f) => { handlers[e] = f; }, emit() {} });
-      window.fetch = async () => ({ json: async () => ({ v: 'x' }) });
-      window.addEventListener('error', e => errors.push(e.message));
-    },
-  });
-  handlers['game:state'](JSON.parse(JSON.stringify(publicState(game))));
-  assert.deepEqual(errors, []);
-  const read = (sel) => dom.window.document.querySelector(sel);
-  return { read, text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
-}
 
 test('single roll prompt', async () => {
   const { game, players: [ann], send } = await newGame();

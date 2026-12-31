@@ -59,10 +59,40 @@ function holdEvent(game, id) {
   game.pendingCard = { cardType: 'event', card };
 }
 
+// Draw the real client page in jsdom with a fake socket, as one player sees it.
+// `sent` collects what the page emits.
+const { JSDOM } = require('jsdom');
+const HTML = fs.readFileSync(path.join(__dirname, '../client/public/index.html'), 'utf8')
+  .replace('<script src="/socket.io/socket.io.js"></script>', '');
+
+function view(game, playerId) {
+  const handlers = {}, errors = [], sent = [];
+  const dom = new JSDOM(HTML, {
+    url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.localStorage.setItem('betrayal_session', JSON.stringify({ token: 't', playerId, code: game.code }));
+      window.io = () => ({ on: (e, f) => { handlers[e] = f; }, emit: (event, data) => { sent.push([event, structuredClone(data)]); } });
+      window.fetch = async () => ({ json: async () => ({ v: 'x' }) });
+      window.addEventListener('error', e => errors.push(e.message));
+    },
+  });
+  handlers['game:state'](JSON.parse(JSON.stringify(publicState(game))));
+  if (errors.length) throw new Error(errors.join('\n'));
+  const read = (sel) => dom.window.document.querySelector(sel);
+  return { read, sent, text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
+}
+
+// Run fn with every die landing on the same face (0, 1 or 2).
+async function withDice(face, fn) {
+  const real = Math.random;
+  Math.random = () => (face * 2 + 0.5) / 6;
+  try { return await fn(); } finally { Math.random = real; }
+}
+
 function shutdown() {
   sockets.forEach(s => s.close());
   io.close();
   fs.rmSync(saveDir, { recursive: true, force: true });
 }
 
-module.exports = { newGame, enterRoom, setTrait, holdEvent, publicState, shutdown };
+module.exports = { newGame, enterRoom, setTrait, holdEvent, publicState, view, withDice, shutdown };

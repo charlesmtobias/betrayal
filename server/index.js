@@ -454,6 +454,41 @@ function startNpcAttack(game, defender, cfg) {
 }
 
 const hasDebuff = (p, d) => (p.activeDebuffs || []).includes(d);
+function addDebuff(player, debuff) {
+  player.activeDebuffs = player.activeDebuffs || [];
+  if (player.activeDebuffs.includes(debuff)) return false;
+  player.activeDebuffs.push(debuff);
+  if (STUCK[debuff]) (player.stuckFails = player.stuckFails || {})[debuff] = 0;
+  return true;
+}
+
+// ── Stuck (Webs, Debris) ─────────────────────────────────────────────────────
+// A stuck explorer can only try to free themselves. After 3 failed attempts, by anyone,
+// they come free at the start of their next turn.
+const STUCK = {
+  webs:   { label: 'Webs',   text: 'stuck in the webs' },
+  debris: { label: 'Debris', text: 'buried in debris' },
+};
+const FREE_TARGET = 4, FREE_MAX_FAILS = 3;
+const stuckKinds = (p) => Object.keys(STUCK).filter(k => hasDebuff(p, k));
+function clearStuck(player, kind) {
+  player.activeDebuffs = player.activeDebuffs.filter(d => d !== kind);
+  if (player.stuckFails) delete player.stuckFails[kind];
+}
+// Why this explorer can't act or can't move, or null if they can
+function stuckError(player) {
+  const [kind] = stuckKinds(player);
+  return kind ? `You are ${STUCK[kind].text}. You can't do anything until you're freed.` : null;
+}
+function moveError(game, player) {
+  return stuckError(player) || (game.moveLocked ? "You failed to free someone, so you can't move again this turn." : null);
+}
+// Moves at the start of a turn
+function startingMoves(game, player) {
+  if (!hasDebuff(player, 'lights_out')) return player.stats.speed.value;
+  addLog(game, `${player.name} is in the dark (Lights Out): only 1 move this turn.`);
+  return Math.min(1, player.stats.speed.value);
+}
 
 // Lights Out ends when you finish a turn with another explorer, in the Furnace Room, or holding the Candle
 function clearLightsOutIfMet(game, player) {
@@ -785,6 +820,9 @@ function advanceTurn(game) {
   game.slideAttempted     = false;
   game.rotationChoice     = null;
   game.tokenUsed          = [];
+  game.freeAttempts       = [];
+  game.moveLocked         = false;
+  game.startedStuck       = false;
   game.turnNumber        += 1;
   addLog(game, `It is now ${next.name}'s turn.`);
 }
@@ -801,6 +839,9 @@ function publicState(game) {
     slideAttempted:     !!game.slideAttempted,
     links:              game.links || {},
     tokenUsed:          game.tokenUsed || [],
+    freeAttempts:       game.freeAttempts || [],
+    moveLocked:         !!game.moveLocked,
+    startedStuck:       !!game.startedStuck,
     cardDefs:           heldCardDefs(game),
     pendingCard:        game.pendingCard,
     pendingDamage:      game.pendingDamage,
@@ -831,6 +872,7 @@ function publicState(game) {
       connected: p.connected, position: p.position, stats: p.stats,
       items: p.items, status: p.status, isHost: p.isHost,
       activeDebuffs: p.activeDebuffs || [],
+      stuck: stuckKinds(p).map(kind => ({ kind, ...STUCK[kind], fails: p.stuckFails?.[kind] || 0 })),
       // Dice per trait in the room they're standing in, so the client never works this out itself
       traitDice: Object.fromEntries(Object.keys(p.stats).map(s => [s, traitDice(game, p, s)])),
       isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
@@ -1082,10 +1124,8 @@ function applyStatEffect(game, player, effect) {
       }
     }
   } else if (effect.type === 'persistent_debuff') {
-    if (!player.activeDebuffs) player.activeDebuffs = [];
-    if (!player.activeDebuffs.includes(effect.debuff)) {
-      player.activeDebuffs.push(effect.debuff);
-      addLog(game, `${player.name} is affected by ${effect.debuff}.`);
+    if (addDebuff(player, effect.debuff)) {
+      addLog(game, STUCK[effect.debuff] ? `${player.name} is ${STUCK[effect.debuff].text}!` : `${player.name} is affected by ${effect.debuff}.`);
     }
   } else if (effect.type === 'teleport') {
     const dest = effect.dest;
@@ -1381,9 +1421,7 @@ function executeEventEffect(game, player, effects, card) {
       addLog(game, `${player.name}'s Candle keeps the lights on — Lights Out is discarded.`);
       return { needsInteraction: false };
     }
-    if (!player.activeDebuffs) player.activeDebuffs = [];
-    if (!player.activeDebuffs.includes(effects.debuff)) {
-      player.activeDebuffs.push(effects.debuff);
+    if (addDebuff(player, effects.debuff)) {
       addLog(game, `${player.name} is afflicted by ${effects.debuff}.`);
     }
     return { needsInteraction: false };
@@ -1562,11 +1600,13 @@ io.on('connection', (socket) => {
     if (game.movesRemaining !== null)      return callback({ok:false,error:'Already started your turn.'});
     if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
     if (hasDebuff(player, 'lights_out') && player.items.includes('candle')) clearLightsOutIfMet(game, player);
-    let moves = player.stats.speed.value;
-    if (hasDebuff(player, 'lights_out')) {
-      moves = Math.min(1, moves);
-      addLog(game, `${player.name} is in the dark (Lights Out): only 1 move this turn.`);
+    for (const kind of stuckKinds(player)) {
+      if ((player.stuckFails?.[kind] || 0) < FREE_MAX_FAILS) continue;
+      clearStuck(player, kind);
+      addLog(game, `After ${FREE_MAX_FAILS} failed attempts, ${player.name} finally breaks free (${STUCK[kind].label}).`);
     }
+    game.startedStuck = stuckKinds(player).length > 0;
+    const moves = game.startedStuck ? 0 : startingMoves(game, player);
     game.movesRemaining = moves;
     game.pendingCard = null;
     touchGame(game);
@@ -1574,6 +1614,54 @@ io.on('connection', (socket) => {
     callback({ok:true,moves});
     broadcastState(game);
     saveGame(game);
+  });
+
+  // ── Try to free an explorer stuck in Webs or Debris (Might 4+) ─────────
+  // Once per turn per stuck explorer. The roller must be in the same room, or be the one stuck.
+  socket.on('game:freeAttempt', ({ token, targetId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice || game.pendingItemDiscard)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const target = game.players.find(p => p.id === targetId && p.status === 'alive');
+    const kind   = target && stuckKinds(target)[0];
+    if (!kind)                             return callback({ok:false,error:'That explorer is not stuck.'});
+    const self = target.id === player.id;
+    if (!self && stuckError(player))       return callback({ok:false,error:stuckError(player)});
+    if (self && !game.startedStuck)        return callback({ok:false,error:'You can try to break free on your next turn.'});
+    const a = player.position, b = target.position;
+    if (a.floor !== b.floor || a.x !== b.x || a.y !== b.y)
+      return callback({ok:false,error:`You must be in the same room as ${target.name}.`});
+    if ((game.freeAttempts || []).includes(target.id))
+      return callback({ok:false,error:'That was already tried this turn.'});
+    (game.freeAttempts = game.freeAttempts || []).push(target.id);
+
+    const { rolls, total, label, tag } = rollTrait(game, player, 'might');
+    const freed = total >= FREE_TARGET;
+    let outcome;
+    if (freed) {
+      clearStuck(target, kind);
+      outcome = self ? `${player.name} breaks free!` : `${target.name} is free!`;
+      // Freeing yourself lets you take the rest of your turn
+      if (self && !stuckKinds(player).length) game.movesRemaining = startingMoves(game, player);
+    } else {
+      const fails = (target.stuckFails = target.stuckFails || {})[kind] = (target.stuckFails[kind] || 0) + 1;
+      game.movesRemaining = 0;
+      game.moveLocked     = true;
+      outcome = `${target.name} is still ${STUCK[kind].text} (failed attempts: ${fails}).` +
+        (fails >= FREE_MAX_FAILS ? ` ${target.name} will break free at the start of their next turn.` : '') +
+        (self ? '' : ` ${player.name} can't move again this turn.`);
+    }
+    addLog(game, `${player.name} tries to ${self ? 'break free' : `free ${target.name}`}: Might${tag} ${total} (${rolls.join(', ')}), needs ${FREE_TARGET}+. ${outcome}`);
+    recordRoll(game, `${STUCK[kind].label}: ${self ? 'breaking free' : `freeing ${target.name}`}`,
+      [{ playerId: player.id, name: player.name, label: `${label} — need ${FREE_TARGET}+`, rolls, total, outcome }], true);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true, freed, rolls, total});
   });
 
   // ── Use stairs (floor transition) ─────────────────────────────────────
@@ -1587,6 +1675,7 @@ io.on('connection', (socket) => {
     if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     if (game.movesRemaining <= 0)          return callback({ok:false,error:'No moves remaining.'});
     if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
 
@@ -1645,6 +1734,7 @@ io.on('connection', (socket) => {
     if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     const exitFree = !!(game.exitRollDone && game.exitRollDone.playerId === player.id && game.exitRollDone.free);
     if (game.movesRemaining <= 0 && !exitFree) return callback({ok:false,error:'No moves remaining.'});
     if (game.pendingSequence)              return callback({ok:false,error:'Finish the current step first.'});
@@ -2190,6 +2280,7 @@ io.on('connection', (socket) => {
     const { game, player } = found;
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     if (game.pendingCard || game.pendingSequence || game.pendingDamage)
       return callback({ok:false,error:'Finish the current step first.'});
     const tile = tileAt(game, player.position);
@@ -2215,6 +2306,7 @@ io.on('connection', (socket) => {
     if (!LINK_NAMES[kind])                 return callback({ok:false,error:'Unknown link.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
       return callback({ok:false,error:'Finish the current step first.'});
     const here = tileAt(game, player.position);
@@ -2242,6 +2334,7 @@ io.on('connection', (socket) => {
     if (!cfg)                              return callback({ok:false,error:'Unknown token.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (stuckError(player))                return callback({ok:false,error:stuckError(player)});
     if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
       return callback({ok:false,error:'Finish the current step first.'});
     const here = tileAt(game, player.position);
@@ -2265,6 +2358,7 @@ io.on('connection', (socket) => {
     const { game, player } = found;
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
       return callback({ok:false,error:'Finish the current step first.'});
     const tile = tileAt(game, player.position);
@@ -2284,6 +2378,7 @@ io.on('connection', (socket) => {
     if (!found) return callback({ok:false,error:'Player not found.'});
     const { game, player } = found;
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (stuckError(player))                return callback({ok:false,error:stuckError(player)});
     const pos  = player.position;
     const tile = game.board[pos.floor]?.[`${pos.x},${pos.y}`];
     if (!tile || tile.tileDef.special !== 'vault') return callback({ok:false,error:'Not in the Vault.'});

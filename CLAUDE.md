@@ -30,7 +30,7 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 
 ## IN PROGRESS — "round 6"
 1. DONE (tested, awaiting play-test): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
-2. Webs/Debris: "stuck" — block move/stairs/link/token/slide/vault/gallery, 0 moves at turn start, `game:freeAttempt` (Might 4+, once/turn per target, same room), auto-free after 3 failures; client "Try to free" button + who-is-stuck display.
+2. DONE (tested, awaiting play-test): Webs/Debris. `STUCK`, `stuckKinds`, `stuckError` (can't act), `moveError` (stuck, or `game.moveLocked` after a failed attempt to free someone); `game:freeAttempt {targetId}` on the roller's own turn, Might 4+, same room, once per turn per target. Fails are counted in `player.stuckFails[kind]`; at 3 the explorer comes free at their next turn start. Freeing yourself gives the turn's normal moves. New movement actions must check `moveError`, other actions `stuckError`.
 3. Grave Dirt: 1 physical damage at start of turn; ends when a turn finishes in balcony, gardens, graveyard, gymnasium, larder, patio or tower (also should end when an item raises a trait — not done).
 4. Shrieking Wind 0-result: drop one item into Entrance Hall (client wording for drop mode). Footsteps 0-result: every explorer loses 1 from a trait of their choice (choice queue); Footsteps `target:'nearest'` lands on nearest explorer. NOTE: Footsteps currently does nothing: its thresholds sit at `effects.thresholds` but the `conditional_roll` branch reads `effects.roll.thresholds`, and the Chapel `bonus_if_room` die is ignored.
 
@@ -38,6 +38,8 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
 - Item effects (weapons, Medical Kit, Smelling Salts…) unusable; many omen once-per-turn abilities unbuilt.
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
+- Refreshing the page mid-game leaves the player on the start screen: the client's `game:rejoin` callback never calls `showScreen('game')`, only `game:started` does. The server side rejoins correctly.
+- Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
 - Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
 - Hanged Men and It Is Meant to Be choice flows need another pass.
 - Beckoning "second player not prompted" never reproduced (probably stale tab).
@@ -46,4 +48,4 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Round 3–5 play-test results still outstanding.
 
 ## Working style
-Small slices, verify with real-server tests where possible, say plainly what is verified vs. not. Nothing has been checked in a real browser.
+Small slices, verify with real-server tests where possible, say plainly what is verified vs. not. The stuck button and badges were checked in a real browser; most other screens have not been.

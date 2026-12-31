@@ -1389,6 +1389,10 @@
                   "type": "damage",
                   "damageType": "physical",
                   "damage_dice": 1
+                },
+                {
+                  "type": "persistent_debuff",
+                  "debuff": "debris"
                 }
               ]
             },
@@ -1400,16 +1404,14 @@
                   "type": "damage",
                   "damageType": "physical",
                   "damage_dice": 2
+                },
+                {
+                  "type": "persistent_debuff",
+                  "debuff": "debris"
                 }
               ]
             }
           ]
-        },
-        "on_fail_1_2": {
-          "type": "persistent_debuff",
-          "debuff": "debris",
-          "keepCard": true,
-          "note": "Can't act. Others roll Might 4+ to free. Auto-free after 3 fails."
         }
       }
     },
