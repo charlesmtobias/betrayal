@@ -1100,14 +1100,14 @@ function nearestPlayer(game, player) {
 // Some results ask more than one explorer to decide something. They queue here and are asked
 // one at a time, before the turn moves on.
 const canDrop = (id) => [...CARD_DATA.items, ...CARD_DATA.omens].find(c => c.id === id)?.tradeable !== false;
-// Traits gained when the card was drawn are lost with it. (The Amulet and Bell gains aren't built yet.)
-const LOST_WITH_ITEM = { omen_book: ['knowledge', 2], omen_holy_symbol: ['sanity', 2] };
+// Traits that come and go with the card: gained by whoever takes it, lost by whoever loses it. (The Amulet and Bell gains aren't built yet.)
+const TRAITS_WITH_ITEM = { omen_book: ['knowledge', 2], omen_holy_symbol: ['sanity', 2] };
 function dropInEntranceHall(game, player, itemId) {
   const hall = findTileObj(game, 'entrance_hall');
   player.items.splice(player.items.indexOf(itemId), 1);
   (hall.droppedItems = hall.droppedItems || []).push(itemId);
   addLog(game, `${player.name}'s ${cardName(itemId)} is blown to the Entrance Hall.`);
-  const lost = LOST_WITH_ITEM[itemId];
+  const lost = TRAITS_WITH_ITEM[itemId];
   if (lost) applyStatEffect(game, player, { type: 'stat_loss', stat: lost[0], amount: lost[1] });
 }
 // Ask the next queued explorer. Returns false when nobody is left to ask.
@@ -2448,6 +2448,29 @@ io.on('connection', (socket) => {
     touchGame(game); saveGame(game);
     callback({ok:true});
     broadcastState(game);
+  });
+
+  // ── Pick up an item lying in your room (free, any number, on your own turn) ──
+  socket.on('game:pickUp', ({ token, itemId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (stuckError(player))                return callback({ok:false,error:stuckError(player)});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice || game.pendingItemDiscard)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const here = tileAt(game, player.position);
+    const idx  = (here?.droppedItems || []).indexOf(itemId);
+    if (idx === -1)                        return callback({ok:false,error:'That item is not in this room.'});
+    here.droppedItems.splice(idx, 1);
+    player.items.push(itemId);
+    addLog(game, `${player.name} picks up the ${cardName(itemId)} in the ${here.tileDef.name}.`);
+    const gain = TRAITS_WITH_ITEM[itemId];
+    if (gain) applyStatEffect(game, player, { type: 'stat_gain', stat: gain[0], amount: gain[1] });
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
   });
 
   // ── Use a Mystic Slide token left in this room (Might roll, once per turn) ──

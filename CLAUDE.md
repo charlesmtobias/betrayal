@@ -40,9 +40,9 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
 - The client only sends `game:rejoin` on page load, not on a socket reconnect. After a dropped connection or a redeploy the open page gets no more updates until it is refreshed (from reading the code, not reproduced).
 - Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
-- Dropped items can't be picked up yet: nothing reads `tile.droppedItems` except the board display.
+- Picking up items is built (`game:pickUp`, free, any number, own turn, same room). Dropping or trading items by choice is not. Rules question for Charles: does the Book / Holy Symbol give its 2 points to whoever picks it up? Currently yes (`TRAITS_WITH_ITEM`).
 - Mists from the Walls: the extra damage dice in event rooms (`bonus_if_event_room`) are ignored.
-- Whoops! and Image in the Mirror don't take back the Book / Holy Symbol trait gains (`LOST_WITH_ITEM`, only used by Shrieking Wind).
+- Whoops! and Image in the Mirror don't take back the Book / Holy Symbol trait gains (`TRAITS_WITH_ITEM`, only used by Shrieking Wind and picking up).
 - Rules question for Charles: Shrieking Wind lets you lose a droppable omen as "one of your items"; is that right?
 - Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
 - Hanged Men and It Is Meant to Be choice flows need another pass.

@@ -1051,6 +1051,17 @@ function renderHUD(state) {
     }
   }
   if (canAct && !amStuck) {
+    for (const itemId of myT.droppedItems || []) {
+      const b = document.createElement('button');
+      b.className = 'vault-btn visible pickup-btn';
+      b.textContent = `🎒 Pick up: ${ALL_CARDS[itemId]?.name || itemId}`;
+      b.title = ALL_CARDS[itemId]?.rules || '';
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        socket.emit('game:pickUp', { token: session.token, itemId }, (res) => { if (!res.ok) { console.warn(res.error); b.disabled = false; } });
+      });
+      ta.appendChild(b);
+    }
     const used = state.tokenUsed || [];
     const actions = { safe: ['🔒', 'Open the Safe (Knowledge roll)'], closet: ['🚪', 'Open the Closet (roll 2 dice)'], skeletons: ['💀', 'Search the Skeletons (Sanity roll)'] };
     for (const [kind, [icon, label]] of Object.entries(actions)) {
