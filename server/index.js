@@ -854,6 +854,7 @@ function beginTurn(game, player) {
   game.startedStuck   = stuckKinds(player).length > 0;
   const moves = game.startedStuck ? 0 : startingMoves(game, player);
   game.movesRemaining = moves;
+  game.turnMoves      = moves;
   game.pendingCard    = null;
   addLog(game, `${player.name} starts their turn — ${moves} move${moves!==1?'s':''}.`);
   return moves;
@@ -865,6 +866,7 @@ function publicState(game) {
     activePlayerId: game.activePlayerId,
     turnNumber: game.turnNumber,
     movesRemaining: game.movesRemaining,
+    turnMoves:      game.turnMoves ?? null,   // moves this turn began with
     pendingSequence:    game.pendingSequence,
     rollResult:         game.rollResult || null,
     vaultAttempted:     !!game.vaultAttempted,
@@ -1747,7 +1749,7 @@ io.on('connection', (socket) => {
       clearStuck(target, kind);
       outcome = self ? `${player.name} breaks free!` : `${target.name} is free!`;
       // Freeing yourself lets you take the rest of your turn
-      if (self && !stuckKinds(player).length) game.movesRemaining = startingMoves(game, player);
+      if (self && !stuckKinds(player).length) game.movesRemaining = game.turnMoves = startingMoves(game, player);
     } else {
       const fails = (target.stuckFails = target.stuckFails || {})[kind] = (target.stuckFails[kind] || 0) + 1;
       game.movesRemaining = 0;

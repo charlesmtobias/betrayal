@@ -17,6 +17,12 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 - `server/data/tiles.json` (5 starting + 42 drawPile tiles, from Charles's CSV; `basement_stairs` hand-set to `doors:['north']`), `cards.json` (45 events with `effects`, 22 items, 13 omens), `haunts.json` (50 scenarios + 13×13 lookup).
 - Saves: `server/data/saved/<code>.json`; idle games cleaned after 4 h. Join code: 4 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Session tokens in browser localStorage.
 
+## Game screen (client)
+- One set of parts placed by CSS grid areas: computer, stacked phone (`max-width: 980px` or `max-height: 520px`), and sideways phone. That phone condition is written twice, in the CSS and as `COMPACT` in the script; keep them the same (a test checks). `data-panel` on `#screen-game` (`you`/`players`/`log`) picks the panel; `side-hidden` hides the side panel.
+- Board: rooms sit at fixed spots (`boardSizes()`), and only `#board-canvas` moves (`pan`, `centerOn`, `keepInView`, `zoomBy`). The view follows you when you move or change floor, never when others act. Green means "you can go there or do this now".
+- Buttons for what you can do now go in `.actions` and only show when usable. Every pop-up is a backdrop with a `.sheet` inside. Escape player names with `escHtml`.
+- Approved mockup: https://claude.ai/artifact/PUXTvi9KH4mpG4jvKuvdEW
+
 ## Architecture rules
 - Server-authoritative. Server rolls all dice (faces 0,0,1,1,2,2). `publicState(game)` broadcast on `game:state`; secrets via `game:secret` to single sockets. Broadcast BEFORE invoking callbacks (otherwise client hides modals early).
 - Stat tracks: 9 values, index 0 = death. Damage/gains move the INDEX. Before haunt, floor is index 1 (nobody dies). Haunt roll = always 6 dice; haunt triggers if total < omen count.
@@ -28,11 +34,11 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 ## DONE (built; rounds 3–5 awaiting Charles's play-testing)
 Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin, ⚡ disconnect flag); 12 characters; board + tile placement with orientation choice; stairs (Grand Staircase↔Upper Landing, Foyer↔Basement stairs), Coal Chute, Collapsed Room, Vault (once/turn), Gallery jump, Mystic Elevator, "What the…?"; barrier rooms, exit rolls, end-of-turn damage, once-per-game bonuses; item/omen/event draws; all 45 event effects incl. Possession, Beckoning (+Patio), Mystic Slide + token, Lights Out; combat (Groundskeeper, Creepy Puppet, Bite); five token cards (Secret Passage, Secret Stairs, Locked Safe, Closet Door, Skeletons); haunt roll, scenario lookup, traitor pick; roll-result pop-ups; inventory; collapsible stat cards; persistence + idle cleanup.
 
-## ROUND 6 — complete, awaiting play-test
-1. DONE (tested, awaiting play-test): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
-2. DONE (tested, awaiting play-test): Webs/Debris. `STUCK`, `stuckKinds`, `stuckError` (can't act), `moveError` (stuck, or `game.moveLocked` after a failed attempt to free someone); `game:freeAttempt {targetId}` on the roller's own turn, Might 4+, same room, once per turn per target. Fails are counted in `player.stuckFails[kind]`; at 3 the explorer comes free at their next turn start. Freeing yourself gives the turn's normal moves. New movement actions must check `moveError`, other actions `stuckError`.
-3. DONE (tested, awaiting play-test): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). Not done: ending it when an item raises a trait (needs item effects).
-4. DONE (tested, awaiting play-test): Shrieking Wind item drop and Footsteps. `game.promptQueue` + `startNextPrompt` ask several explorers one at a time before the turn advances (`drop_item`, `lose_trait`). `nearestPlayer` walks real paths (`roomsNextTo`); ties and unreachable explorers go by turn order. Dropped items sit in `tile.droppedItems` (🎒 on the board). The `damage` effect uses `queueDamage`, so group rolls no longer lose all but the last explorer's damage.
+## ROUND 6 — complete, play-tested once with nothing reported
+1. DONE (tested): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
+2. DONE (tested): Webs/Debris. `STUCK`, `stuckKinds`, `stuckError` (can't act), `moveError` (stuck, or `game.moveLocked` after a failed attempt to free someone); `game:freeAttempt {targetId}` on the roller's own turn, Might 4+, same room, once per turn per target. Fails are counted in `player.stuckFails[kind]`; at 3 the explorer comes free at their next turn start. Freeing yourself gives the turn's normal moves. New movement actions must check `moveError`, other actions `stuckError`.
+3. DONE (tested): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). Not done: ending it when an item raises a trait (needs item effects).
+4. DONE (tested): Shrieking Wind item drop and Footsteps. `game.promptQueue` + `startNextPrompt` ask several explorers one at a time before the turn advances (`drop_item`, `lose_trait`). `nearestPlayer` walks real paths (`roomsNextTo`); ties and unreachable explorers go by turn order. Dropped items sit in `tile.droppedItems` (🎒 on the board). The `damage` effect uses `queueDamage`, so group rolls no longer lose all but the last explorer's damage.
 
 ## OPEN
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
@@ -48,8 +54,8 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Hanged Men and It Is Meant to Be choice flows need another pass.
 - Beckoning "second player not prompted" never reproduced (probably stale tab).
 - Charles's CSV still lists Stairs from Basement doors N,S (data fix on his side; regeneration would reintroduce it).
-- Ideas: character profile pictures; UI redesign (currently placeholder dark green).
-- Round 3–5 play-test results still outstanding.
+- Ideas: character profile pictures; artwork and a new look for the start, character and lobby screens (still the old dark green).
+- Charles play-tested round 6 and noticed nothing wrong (Dec 31, 2026). The new computer and phone layouts have not been play-tested, and pinch zoom has not been tried on a real phone.
 
 ## Working style
-Small slices, verify with real-server tests where possible, say plainly what is verified vs. not. The stuck button and badges were checked in a real browser; most other screens have not been.
+Small slices, verify with real-server tests where possible, say plainly what is verified vs. not. The game screen (computer, phone, sideways phone), character select on a phone and most pop-ups (the haunt one with sample text) were checked in a real browser.

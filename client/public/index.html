@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Betrayal at House on the Hill</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -21,12 +21,25 @@
       --radius:   10px;
 
       /* Tile colours */
-      --tile-none:    #1e1e22;
-      --tile-item:    #1a2e1a;
-      --tile-event:   #2a2010;
-      --tile-omen:    #2a1020;
-      --tile-border:  #3a3a42;
-      --tile-size:    80px;
+      --tile-none:    #212127;
+      --tile-item:    #182c1c;
+      --tile-event:   #2d2413;
+      --tile-omen:    #2f1624;
+      --tile-border:  #4a4a54;
+      --tile-size:    164px;   /* set by JS: see boardSizes */
+
+      /* Game screen and pop-ups */
+      --panel:   #18181b;
+      --line:    #34343b;
+      --raised:  #34343b;
+      --bright:  #f3efe6;
+      --soft:    #c9c6be;
+      --go:      #6fd4a8;   /* what you can do or where you can go */
+      --go-text: #8fe0ba;
+      --item:    #93d096;
+      --event:   #e3bb62;
+      --omen:    #f09ab4;
+      --ui:      system-ui, 'Segoe UI', sans-serif;
     }
 
     body { background: var(--bg); color: var(--text); font-family: 'Georgia', serif; min-height: 100vh; }
@@ -136,218 +149,303 @@
       transition: opacity .15s;
     }
     .char-confirm-btn:disabled { opacity: .35; cursor: not-allowed; }
-
-    /* Collapsible HUD player cards */
-    .hud-player { cursor: pointer; user-select: none; }
-    .hud-player-header { display: flex; align-items: center; justify-content: space-between; }
-    .hud-player-chevron { font-size: 10px; color: var(--muted); transition: transform .2s; flex-shrink: 0; }
-    .hud-player.expanded .hud-player-chevron { transform: rotate(180deg); }
-    .hud-player-body { overflow: hidden; max-height: 0; transition: max-height .25s ease; }
-    .hud-player.expanded .hud-player-body { max-height: 200px; }
-
-    /* In-game sidebar stat tracks (compact) */
-    .hud-stat-track-row { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; }
-    .hud-stat-name      { font-size: 10px; color: var(--muted); text-transform: uppercase; width: 28px; flex-shrink: 0; }
-    .hud-pips           { display: flex; gap: 2px; flex-wrap: wrap; }
-    .hud-pip {
-      width: 13px; height: 13px; border-radius: 50%;
-      border: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 7px; color: #555;
+    @media (max-width: 640px) {
+      #screen-character .card { padding: 16px 14px; }
+      .char-select-wrap { flex-direction: column; height: auto; }
+      .char-list { width: auto; display: grid; grid-template-columns: 1fr 1fr; }
+      .char-list-item { min-height: 44px; }
+      .char-detail { padding: 14px 12px; }
+      .stat-track-row { gap: 6px; }
+      .stat-pips { gap: 2px; }
+      .stat-track-name { width: 78px; }
+      .char-confirm-btn { width: 100%; }
     }
-    .hud-pip.pip-zero            { background: #3a1010; border-color: #7a2020; color: #e07070; }
-    .hud-pip.pip-active-physical { background: #3a1a0a; border-color: #e07050; color: #e07050; font-weight: bold; }
-    .hud-pip.pip-active-mental   { background: #0a1a3a; border-color: #5090e0; color: #5090e0; font-weight: bold; }
-    .hud-pip.pip-filled          { background: var(--surface2); border-color: #444; color: #666; }
 
-    /* ══ GAME SCREEN ══════════════════════════════════════════════════════ */
+    /* ══ GAME SCREEN ══════════════════════════════════════════════════════
+       One set of parts, arranged by grid areas: a wide layout, a stacked one for phones and
+       narrow windows, and a side-by-side one for phones held sideways. */
     #screen-game {
-      display: none; flex-direction: row;
-      height: 100vh; overflow: hidden;
+      display: none; height: 100vh; height: 100dvh; overflow: hidden;
+      background: var(--panel); color: var(--bright); font-family: var(--ui); font-size: 16px; color-scheme: dark;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-rows: 64px minmax(0, 1fr) auto auto;
+      grid-template-areas: "top top" "board side" "me status" "me actions";
     }
-    #screen-game.active { display: flex; }
+    #screen-game.active { display: grid; }
+    #screen-game *, .sheet { scrollbar-width: thin; scrollbar-color: #56565f transparent; }
+    #screen-game.side-hidden { grid-template-areas: "top top" "board board" "me status" "me actions"; }
+    #screen-game button { font-family: inherit; }
+    #screen-game button:focus-visible, .sheet button:focus-visible { outline: 3px solid var(--bright); outline-offset: 2px; }
 
-    /* Left sidebar — HUD */
-    .hud {
-      width: 220px; flex-shrink: 0;
-      background: var(--surface); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column;
-      overflow-y: auto; padding: 14px 12px; gap: 12px;
+    /* Top bar */
+    .topbar { grid-area: top; display: flex; align-items: center; gap: 24px; padding: 0 20px; border-bottom: 1px solid var(--line); min-width: 0; }
+    .hud-title { font-family: Georgia, serif; font-size: 22px; font-weight: bold; letter-spacing: 1px; color: var(--go); }
+    .turn-order { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; }
+    .turn-chip { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); }
+    .turn-chip.active { background: #24382f; border-color: var(--go); font-weight: 600; }
+    .turn-chip small { font-size: 14px; font-weight: 400; color: #b3b0a8; }
+    .chip-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .game-facts { flex: none; display: flex; gap: 24px; font-size: 15px; color: var(--soft); }
+    .game-facts strong { font-size: 18px; color: var(--bright); }
+    .game-facts .omen-count { color: var(--omen); }
+    .game-facts .game-code { letter-spacing: 2px; }
+    .hud-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+    .offline { color: #ff9a8c; }
+
+    /* Whose turn, and moves left */
+    .turn-status { grid-area: status; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px 0; border-top: 1px solid var(--line); }
+    .turn-name { font-size: 18px; font-weight: bold; color: var(--bright); overflow-wrap: anywhere; }
+    .turn-name.mine { color: var(--go-text); }
+    .turn-moves { text-align: right; color: var(--soft); }
+    .moves-left { font-size: 26px; font-weight: bold; color: var(--bright); }
+
+    /* What you can do now */
+    .actions { grid-area: actions; display: flex; flex-direction: column; gap: 10px; padding: 10px 20px 16px; max-height: 44vh; overflow-y: auto; }
+    .actions .turn-buttons { display: flex; flex-direction: column; gap: 10px; }
+    #token-actions { display: flex; flex-direction: column; gap: 10px; }
+    #token-actions:empty { display: none; }
+    .btn-roll, .btn-end, .vault-btn { width: 100%; min-height: 48px; padding: 8px 16px; border-radius: 8px; font-size: 16px; font-weight: 600; letter-spacing: 0; line-height: 1.3; cursor: pointer; }
+    .btn-roll { background: var(--go); color: #10201a; }
+    .btn-end  { background: transparent; color: var(--bright); border: 1px solid #56565f; }
+    .vault-btn { display: none; background: var(--go); color: #10201a; border: 1px solid transparent; }
+    .vault-btn.visible { display: block; }
+    .vault-btn:disabled { opacity: .5; cursor: default; }
+    .actions [hidden] { display: none; }
+
+    /* You: traits and items */
+    .me-panel { grid-area: me; display: flex; gap: 24px; min-width: 0; padding: 16px 20px; border-top: 1px solid var(--line); }
+    .me-traits { flex: none; display: flex; flex-direction: column; gap: 12px; }
+    .me-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-family: Georgia, serif; font-size: 18px; font-weight: bold; }
+    .trait-grid { display: grid; grid-template-columns: repeat(2, auto); gap: 10px 24px; }
+    .trait { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--soft); }
+    .hud-pips { display: flex; gap: 3px; }
+    .hud-pip {
+      width: 28px; height: 28px; border-radius: 5px; border: 1px solid #3c3c44; color: #a3a19b;
+      display: flex; align-items: center; justify-content: center; font-size: 15px;
     }
-    .hud-title { font-size: 13px; color: var(--gold-bright); font-weight: bold; letter-spacing: 1px; text-align: center; }
-
-    .turn-box { background: var(--surface2); border-radius: 8px; padding: 10px; text-align: center; }
-    .turn-name { font-size: 15px; font-weight: bold; color: var(--gold-bright); }
-    .turn-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-    .moves-left { font-size: 22px; font-weight: bold; color: var(--text); }
-    .moves-label{ font-size: 11px; color: var(--muted); }
-
-    .btn-roll { margin-top: 8px; padding: 10px; font-size: 14px; }
-    .btn-end  { padding: 8px; font-size: 13px; background: var(--surface2); color: var(--muted); border: 1px solid var(--border); margin-top: 4px; }
-
-    .players-list { display: flex; flex-direction: column; gap: 6px; }
-    .hud-player { background: var(--surface2); border-radius: 7px; padding: 8px 10px; border: 1px solid transparent; transition: border-color .2s; }
-    .hud-player.active-turn { border-color: var(--gold-bright); }
-    .hud-player-name { font-size: 13px; font-weight: bold; display: flex; align-items: center; gap: 6px; }
-    .hud-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-
-
-    /* Log */
-    .log-box { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 80px; }
-    .log-entry { font-size: 11px; color: var(--muted); line-height: 1.5; border-left: 2px solid var(--border); padding-left: 6px; }
-    .log-entry.new { border-color: var(--gold); color: var(--text); }
-
-    /* Board area */
-    .board-area {
-      flex: 1; overflow: auto;
-      display: flex; align-items: center; justify-content: center;
-      background: var(--bg);
-      position: relative;
+    .hud-pip.pip-zero            { background: #3a1414; border-color: #3a1414; color: #f0a0a0; }
+    .hud-pip.pip-filled          { background: var(--raised); border-color: var(--raised); color: #d6d3cc; }
+    .hud-pip.pip-active-physical { background: #f0936f; border-color: #f0936f; color: #14100e; font-weight: bold; }
+    .hud-pip.pip-active-mental   { background: #7fb2f5; border-color: #7fb2f5; color: #14100e; font-weight: bold; }
+    .me-items { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; color: var(--soft); }
+    .inventory-section { display: flex; gap: 10px; overflow-x: auto; height: 112px; }
+    .inventory-empty { font-size: 15px; color: var(--soft); }
+    .inv-item {
+      flex: 1 0 130px; max-width: 220px; padding: 12px; border: 1px solid var(--tile-border); border-radius: 8px;
+      background: var(--tile-none); color: var(--bright); text-align: left; cursor: pointer;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
     }
-    .board-canvas {
-      position: relative;
-      /* sized dynamically by JS */
-    }
+    .inv-item:hover { border-color: var(--go); }
+    .inv-item-name { font-family: Georgia, serif; font-size: 18px; line-height: 1.2; }
+    .inv-item-type { font-size: 14px; text-transform: capitalize; color: var(--soft); }
+    .inv-item-type.item { color: var(--item); }
+    .inv-item-type.omen { color: var(--omen); }
 
-    /* Tiles */
-    .tile {
-      position: absolute;
-      width: var(--tile-size); height: var(--tile-size);
-      border: 1px solid var(--tile-border);
-      border-radius: 6px;
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      font-size: 9px; text-align: center; line-height: 1.3;
-      color: #aaa;
-      cursor: default;
-      transition: border-color .15s;
-      user-select: none;
-    }
+    /* Log and players */
+    .side { grid-area: side; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+    .side-hidden .side { display: none; }
+    .side-tabs { display: flex; gap: 4px; padding: 10px; border-bottom: 1px solid var(--line); }
+    .tab-btn { min-height: 44px; padding: 0 16px; border: 0; border-radius: 7px; background: transparent; color: var(--soft); font-size: 16px; cursor: pointer; }
+    .tab-btn[aria-pressed="true"] { background: var(--raised); color: var(--bright); font-weight: 600; }
+    .side-tabs .hide-side { margin-left: auto; }
+    .side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px; }
+    .panel-players { display: none; }
+    [data-panel="players"] .panel-players { display: block; }
+    [data-panel="players"] .panel-log { display: none; }
+    .show-side { display: none; position: absolute; right: 20px; top: 20px; z-index: 20; height: 48px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--bright); font-size: 16px; cursor: pointer; }
+    .side-hidden .show-side { display: block; }
+    .players-list { display: flex; flex-direction: column; gap: 20px; }
+    .hud-player { display: flex; flex-direction: column; gap: 7px; }
+    .hud-player-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: bold; }
+    .hud-player-name small { font-size: 14px; font-weight: 400; color: #b3b0a8; }
+    .hud-player .trait { flex-direction: row; align-items: center; justify-content: space-between; font-size: 13px; }
+    .hud-player .hud-pip { width: 21px; height: 22px; font-size: 13px; }
+    .hud-carrying { font-size: 14px; color: var(--soft); }
+    .stuck-badge, .debuff-badge { font-family: var(--ui); font-size: 13px; font-weight: 400; color: #e8c08a; border: 1px solid #e0b070; border-radius: 4px; padding: 0 6px; }
+    .phone-facts { display: none; }
+    .log-box { display: flex; flex-direction: column; gap: 12px; }
+    .log-entry { font-size: 15px; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
+    .log-entry.new { color: var(--bright); font-weight: 600; }
+    .phone-tabs { display: none; }
+
+    /* Board: drag to move it, pinch, scroll or use the buttons to zoom */
+    .board-area { grid-area: board; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .board-area.dragging, .board-area.dragging * { cursor: grabbing !important; }
+    .board-canvas { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; transition: transform .25s; }
+    .board-area.dragging .board-canvas { transition: none; }
+    @media (prefers-reduced-motion: reduce) { .board-canvas { transition: none; } }
+    .floor-tabs, .zoom-tools { position: absolute; z-index: 20; display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); cursor: default; }
+    .floor-tabs { left: 20px; top: 20px; }
+    .zoom-tools { right: 20px; bottom: 20px; }
+    .floor-tab { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; }
+    .floor-tab, .zoom-tools button { height: 44px; border: 0; border-radius: 7px; background: transparent; color: var(--soft); font-size: 16px; cursor: pointer; }
+    .floor-tab.active { background: var(--raised); color: var(--bright); font-weight: 600; }
+    .floor-dots { display: flex; gap: 4px; }
+    .floor-dots .hud-dot { width: 12px; height: 12px; }
+    .zoom-tools button { min-width: 44px; padding: 0 12px; color: var(--bright); font-size: 15px; }
+    .zoom-tools .zoom-step { font-size: 24px; padding: 0; }
+
+    /* Rooms: name at the top, explorers in the middle, everything else along the bottom */
+    .tile, .tile-ghost { position: absolute; width: var(--tile-size); height: var(--tile-size); border-radius: 8px; padding: 0; color: var(--bright); }
+    .tile { border: 1px solid var(--tile-border); background: var(--tile-none); text-align: center; }
     .tile.type-item    { background: var(--tile-item); }
     .tile.type-event   { background: var(--tile-event); }
     .tile.type-omen    { background: var(--tile-omen); }
-    .tile.type-none    { background: var(--tile-none); }
-    .tile.type-starting{ background: #1c1c24; }
-
-    .tile-name { font-size: 9px; color: #ccc; padding: 2px 4px; text-align: center; line-height: 1.3; }
-    .tile-badge {
-      font-size: 8px; padding: 1px 5px; border-radius: 8px; margin-top: 3px; font-weight: bold;
-    }
-    .badge-item    { background: #1a4a1a; color: #7dbb7d; }
-    .badge-event   { background: #4a3a00; color: #d4a843; }
-    .badge-omen    { background: #4a0a1a; color: #e07090; }
-
-    /* Door indicators */
-    .door { position: absolute; background: #555; }
-    .door-n { top: -1px;  left: 50%; transform: translateX(-50%); width: 20px; height: 4px; border-radius: 0 0 3px 3px; }
-    .door-s { bottom: -1px; left: 50%; transform: translateX(-50%); width: 20px; height: 4px; border-radius: 3px 3px 0 0; }
-    .door-e { right: -1px; top: 50%; transform: translateY(-50%); width: 4px; height: 20px; border-radius: 3px 0 0 3px; }
-    .door-w { left: -1px;  top: 50%; transform: translateY(-50%); width: 4px; height: 20px; border-radius: 0 3px 3px 0; }
-
-    /* Ghost tiles (explorable doorways) */
-    .tile-ghost {
-      position: absolute;
-      width: var(--tile-size); height: var(--tile-size);
-      border: 1px dashed #333;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: border-color .15s, background .15s;
-      background: transparent;
-    }
-    .tile-ghost:hover { border-color: var(--gold-bright); background: rgba(82,176,128,0.05); }
-
-    /* Player tokens */
+    .tile.moveable { border: 2px solid var(--go); cursor: pointer; }
+    .tile.moveable:hover { box-shadow: 0 0 0 3px rgba(111, 212, 168, .35); }
+    .tile.mine { border: 3px solid var(--bright); }
+    .tile-ghost { display: flex; align-items: center; justify-content: center; border: 2px dashed var(--go); background: transparent; color: var(--go-text); font-size: 18px; font-weight: 600; cursor: pointer; }
+    .tile-ghost:hover { background: rgba(111, 212, 168, .1); }
+    .tile-name { position: absolute; top: 14px; left: 8px; right: 8px; font-family: Georgia, serif; font-size: 18px; line-height: 1.15; }
+    .tile-tokens { position: absolute; top: 56px; left: 6px; right: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
     .player-token {
-      position: absolute;
-      width: 18px; height: 18px;
-      border-radius: 50%;
-      border: 2px solid rgba(0,0,0,0.5);
-      font-size: 9px; font-weight: bold; color: #111;
-      display: flex; align-items: center; justify-content: center;
-      z-index: 10;
-      transition: top .2s, left .2s;
-      pointer-events: none;
+      position: relative; width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px #14100e;
+      display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: bold; color: #14100e;
+    }
+    .tile-tokens.crowd .player-token { width: 27px; height: 27px; font-size: 14px; }
+    .player-token.stuck { outline: 2px dashed #e0e0e0; outline-offset: 2px; }
+    .player-token.stuck::after { content: attr(data-stuck); position: absolute; right: -9px; top: -9px; font-size: 14px; }
+    .tile-foot { position: absolute; left: 6px; right: 6px; bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px 8px; font-size: 14px; line-height: 1.2; }
+    .tile-badge { font-weight: 600; text-transform: capitalize; }
+    .badge-item  { color: var(--item); }
+    .badge-event { color: var(--event); }
+    .badge-omen  { color: var(--omen); }
+    .dropped-items { color: var(--item); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stair-btn::after { content: ''; position: absolute; inset: -7px; }   /* easier to tap */
+    .stair-btn { position: relative; min-height: 32px; padding: 2px 12px; border: 0; border-radius: 16px; background: var(--go); color: #10201a; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+
+    /* Doors */
+    .door { position: absolute; background: #8a8a94; border-radius: 3px; }
+    .door-n, .door-s { left: 33%; width: 34%; height: 8px; }
+    .door-e, .door-w { top: 33%; height: 34%; width: 8px; }
+    .door-n { top: -5px; } .door-s { bottom: -5px; } .door-e { right: -5px; } .door-w { left: -5px; }
+    .tile.moveable .door, .tile.can-leave .door { background: var(--go); }
+
+    @media (max-width: 1240px) {
+      .me-traits .hud-pip { width: 23px; height: 23px; font-size: 14px; }
+      .me-panel { gap: 18px; }
+      .trait-grid { column-gap: 16px; }
+      .game-facts { gap: 14px; }
+      .turn-chip { padding: 0 11px; }
+      .chip-name { max-width: 90px; }
     }
 
-    /* Moveable highlight */
-    .tile.moveable { border-color: var(--gold-bright); cursor: pointer; }
-    .tile.moveable:hover { border-color: #6fd4a8; }
-
-    /* Haunt overlay */
-    .haunt-overlay {
-      display: none; position: fixed; inset: 0; z-index: 100;
-      background: rgba(0,0,0,.85); align-items: center; justify-content: center;
-      flex-direction: column; gap: 16px; text-align: center; padding: 30px;
+    /* Phones and narrow windows: stacked. Keep this condition the same as COMPACT in the script. */
+    @media (max-width: 980px), (max-height: 520px) {
+      #screen-game, #screen-game.side-hidden {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 250px) auto;
+        grid-template-areas: "status" "board" "actions" "sheet" "tabs";
+      }
+      .topbar, .side-tabs, .show-side, .side-hidden .show-side, .zoom-tools .zoom-step { display: none; }
+      .turn-status { align-items: center; border-top: 0; border-bottom: 1px solid var(--line); padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); }
+      .turn-moves { font-size: 15px; }
+      .moves-left { font-size: 22px; }
+      .actions { max-height: 38vh; padding: 10px 12px; border-top: 1px solid var(--line); }
+      .actions .turn-buttons { flex-direction: row; }
+      .floor-tabs { left: 10px; right: 10px; top: 10px; padding: 3px; }
+      .floor-tab { flex: 1; padding: 0 6px; }
+      .zoom-tools { right: 10px; bottom: 10px; padding: 0; }
+      .me-panel, .side, .side-hidden .side { grid-area: sheet; border: 0; display: none; min-height: 0; }
+      [data-panel="you"] .me-panel { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 14px 12px; }
+      [data-panel="players"] .side, [data-panel="log"] .side { display: flex; }
+      .side-body { padding: 6px 14px 12px; }
+      .me-name { font-size: 16px; }
+      .me-traits { gap: 8px; }
+      .trait-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .trait-grid .trait { flex-direction: row; align-items: center; justify-content: space-between; font-size: 15px; }
+      .me-traits .hud-pip { width: 27px; height: 27px; font-size: 15px; }
+      .me-items { flex: none; gap: 0; }
+      .inventory-section { height: 84px; }
+      .me-items-title { display: none; }
+      .phone-facts { display: flex; flex-wrap: wrap; margin-bottom: 14px; }
+      .phone-tabs { grid-area: tabs; display: flex; gap: 4px; padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+      .phone-tabs .tab-btn { flex: 1; }
+      .tile-name { top: 8px; left: 4px; right: 4px; font-size: 14px; }
+      .tile-tokens { top: 41px; gap: 4px; }
+      .player-token { width: 28px; height: 28px; font-size: 14px; }
+      .tile-tokens.crowd { top: 38px; }
+      .tile-tokens.crowd .player-token { width: 20px; height: 20px; font-size: 12px; }
+      .tile-foot { bottom: 6px; left: 3px; right: 3px; font-size: 13px; gap: 1px 5px; }
+      .tile-ghost { font-size: 14px; }
+      .stair-btn { font-size: 13px; padding: 2px 10px; min-height: 27px; }
     }
-    .haunt-overlay.visible { display: flex; }
-    .haunt-title { font-size: 32px; font-weight: bold; color: #e07090; letter-spacing: 3px; text-shadow: 0 0 30px rgba(224,112,144,.5); }
-    .haunt-traitor { font-size: 18px; color: var(--text); }
-    .haunt-role-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; max-width: 480px; text-align: left; }
-    .haunt-role-label { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; font-weight: bold; margin-bottom: 8px; }
-    .haunt-role-label.traitor { color: #e07090; }
-    .haunt-role-label.hero    { color: var(--gold-bright); }
-    .haunt-secret-text { font-size: 14px; color: var(--text); line-height: 1.7; }
-    .haunt-dismiss { margin-top: 8px; padding: 10px 28px; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font-family: inherit; font-size: 14px; cursor: pointer; }
+    @media (max-width: 380px) { .me-traits .hud-pip, .hud-player .hud-pip { width: 22px; height: 24px; } }
 
-    /* Damage resolution */
-    .damage-banner {
-      background: #2a1010; border: 1px solid #c0392b; border-radius: 8px;
-      padding: 10px 12px; display: none; flex-direction: column; gap: 8px;
+    /* A phone held sideways: the board on the left, everything else on the right */
+    @media (max-height: 520px) and (min-width: 560px) {
+      #screen-game, #screen-game.side-hidden {
+        grid-template-columns: minmax(0, 1fr) 350px;
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-areas: "board status" "board actions" "board sheet" "board tabs";
+      }
+      .turn-status, .actions, .me-panel, .side, .side-hidden .side, .phone-tabs { border-left: 1px solid var(--line); }
+      .phone-tabs { padding: 4px 8px; }
+      .actions { max-height: 46vh; }
     }
+
+    /* ══ POP-UPS ══ every one is a dimmed backdrop with a .sheet in the middle */
+    .card-modal, .item-modal, .event-modal, .seq-modal, .roll-modal, .haunt-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .78);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .card-modal.visible, .item-modal.visible, .event-modal.visible, .seq-modal.visible, .roll-modal.visible, .haunt-overlay.visible { display: flex; }
+    .card-modal { z-index: 50; } .event-modal { z-index: 60; } .seq-modal { z-index: 70; }
+    .item-modal { z-index: 40; } .roll-modal { z-index: 90; } .haunt-overlay { z-index: 100; }
+    .sheet {
+      width: 100%; max-width: 440px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
+      display: flex; flex-direction: column; gap: 14px; padding: 22px 24px;
+      background: var(--panel); color: var(--bright); border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, .6); font-family: var(--ui); font-size: 16px; line-height: 1.5; color-scheme: dark;
+    }
+    .sheet > * { flex-shrink: 0; }
+    .card-name, .roll-title, .seq-title, .event-sheet h3, .haunt-title { font-family: Georgia, serif; font-size: 22px; font-weight: bold; line-height: 1.25; margin: 0; }
+    .roll-title, .seq-title { text-align: center; }
+    .btn-resolve, .seq-btn, .event-roll-btn, .event-choice-btn, .discard-item-btn, .haunt-dismiss, .btn-damage-stat {
+      min-height: 48px; padding: 10px 16px; border-radius: 8px; border: 1px solid transparent;
+      font-family: var(--ui); font-size: 16px; font-weight: 600; line-height: 1.3; cursor: pointer;
+    }
+    .btn-resolve, .seq-btn, .event-roll-btn, .haunt-dismiss { background: var(--go); color: #10201a; }
+    .event-choice-btn, .discard-item-btn, .btn-damage-stat { background: var(--tile-none); color: var(--bright); border-color: #56565f; }
+    .event-choice-btn, .discard-item-btn { font-weight: 400; text-align: left; }
+    .event-choice-btn:hover { border-color: var(--go); }
+    .discard-item-btn:hover, .btn-damage-stat:hover { border-color: #ff9a8c; }
+    .btn-resolve:disabled, .seq-btn:disabled, .event-roll-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-resolve-item  { background: var(--item); }
+    .btn-resolve-event { background: var(--event); }
+    .btn-resolve-omen  { background: var(--omen); }
+    .seq-btn-danger    { background: #ff9a8c; color: #2a0f0b; }
+
+    /* Cards */
+    .card-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .card-type-pill { font-size: 14px; font-weight: 600; padding: 3px 12px; border-radius: 20px; white-space: nowrap; }
+    .pill-item   { background: var(--tile-item);  color: var(--item); }
+    .pill-event  { background: var(--tile-event); color: var(--event); }
+    .pill-omen   { background: var(--tile-omen);  color: var(--omen); }
+    .card-room   { font-size: 14px; color: var(--soft); text-align: right; }
+    .card-flavor { font-size: 15px; color: var(--soft); font-family: Georgia, serif; font-style: italic; }
+    .card-flavor:empty { display: none; }
+    .card-rules  { white-space: pre-wrap; }
+    .card-others-note { font-size: 14px; color: var(--soft); text-align: center; }
+
+    /* Damage, and who everyone is waiting for (both sit with the turn buttons) */
+    .damage-banner { display: none; flex-direction: column; gap: 10px; padding: 12px; background: #3a1414; border: 1px solid #ff9a8c; border-radius: 8px; }
     .damage-banner.visible { display: flex; }
-    .damage-title { font-size: 12px; font-weight: bold; color: #e07090; text-transform: uppercase; letter-spacing: .5px; }
-    .damage-desc  { font-size: 12px; color: var(--muted); }
-    .damage-stats { display: flex; gap: 6px; flex-wrap: wrap; }
-    .btn-damage-stat {
-      flex: 1; min-width: 60px; padding: 7px 6px; border-radius: 6px; border: 1px solid var(--border);
-      background: var(--surface2); color: var(--text); font-family: inherit; font-size: 12px;
-      cursor: pointer; font-weight: bold; transition: border-color .15s, background .15s;
-    }
-    .btn-damage-stat:hover  { border-color: #e07090; background: #3a1010; }
-    .btn-damage-stat.physical { border-color: #c0553a44; }
-    .btn-damage-stat.mental   { border-color: #3a70c044; }
-
-    /* Card modal overlay */
-    .card-modal {
-      display: none; position: fixed; inset: 0; z-index: 50;
-      background: rgba(0,0,0,.75); align-items: center; justify-content: center;
-      padding: 20px;
-    }
-    .card-modal.visible { display: flex; }
-    .card-sheet {
-      background: var(--surface); border-radius: 12px; padding: 22px 24px;
-      max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 12px;
-      border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0,0,0,.6);
-    }
-    .card-sheet-header { display: flex; align-items: center; justify-content: space-between; }
-    .card-type-pill {
-      font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: .8px;
-      padding: 3px 10px; border-radius: 20px;
-    }
-    .pill-item   { background: #1a2e1a; color: #7dbb7d; border: 1px solid #3a6a3a; }
-    .pill-event  { background: #2a2010; color: #d4a843; border: 1px solid #6a5020; }
-    .pill-omen   { background: #2a1020; color: #e07090; border: 1px solid #6a2040; }
-    .card-room   { font-size: 11px; color: var(--muted); }
-    .card-name   { font-size: 20px; font-weight: bold; color: var(--text); }
-    .card-flavor { font-size: 12px; color: var(--muted); font-style: italic; line-height: 1.5; border-left: 2px solid var(--border); padding-left: 10px; }
-    .card-rules  { font-size: 13px; color: var(--text); line-height: 1.7; white-space: pre-wrap; }
-    .card-others-note { font-size: 11px; color: var(--muted); font-style: italic; text-align: center; padding: 4px 0; }
-    .btn-resolve {
-      padding: 11px; font-size: 14px; border-radius: 7px; border: none;
-      font-family: inherit; font-weight: bold; cursor: pointer; transition: opacity .15s;
-    }
-    .btn-resolve:disabled { opacity: .35; cursor: not-allowed; }
-    .btn-resolve-item  { background: #27ae60; color: white; }
-    .btn-resolve-event { background: #d4a843; color: #1a1a1d; }
-    .btn-resolve-omen  { background: #c0392b; color: white; }
-
-    /* Compact pending indicator in HUD (shown to others while active player resolves) */
-    .card-pending-indicator {
-      background: var(--surface2); border-radius: 8px; padding: 8px 10px;
-      border: 1px solid var(--border); display: none; font-size: 12px; color: var(--muted);
-      font-style: italic;
-    }
+    .damage-title { font-weight: bold; color: #ffb4a8; }
+    .damage-desc  { font-size: 15px; }
+    .damage-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-damage-stat { padding: 8px; }
+    .btn-damage-stat.physical { border-color: #f0936f; }
+    .btn-damage-stat.mental   { border-color: #7fb2f5; }
+    .card-pending-indicator { display: none; font-size: 15px; color: var(--soft); }
     .card-pending-indicator.visible { display: block; }
+
+    /* Haunt */
+    .haunt-title { color: var(--omen); text-align: center; font-size: 26px; }
+    .haunt-traitor:empty { display: none; }
+    .haunt-role-label { font-weight: bold; margin-bottom: 8px; }
+    .haunt-role-label.traitor { color: var(--omen); }
+    .haunt-role-label.hero    { color: var(--go-text); }
 
     /* New-version banner */
     .update-banner {
@@ -363,140 +461,24 @@
 
     /* Orientation picker, tokens, slide */
     .rot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .rot-opt  { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
-    .rot-tile { position: relative; width: 56px; height: 56px; border: 2px solid var(--border);
-                border-radius: 6px; background: var(--surface); }
-    .dropped-items { position: absolute; bottom: 2px; left: 3px; font-size: 11px; z-index: 4; }
-    .token-row { position: absolute; top: 2px; right: 3px; font-size: 11px; z-index: 4; }
+    .rot-opt  { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+    .rot-tile { position: relative; width: 72px; height: 72px; border: 2px solid var(--tile-border); border-radius: 8px; background: var(--tile-none); }
 
-    /* Roll result pop-up */
-    .roll-modal {
-      display: none; position: fixed; inset: 0; z-index: 90;
-      background: rgba(0,0,0,.8); align-items: center; justify-content: center; padding: 20px;
-    }
-    .roll-modal.visible { display: flex; }
-    .roll-sheet {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      padding: 22px 24px; max-width: 420px; width: 100%; max-height: 85vh; overflow: auto;
-      display: flex; flex-direction: column; gap: 12px;
-    }
-    .roll-title   { font-size: 18px; font-weight: bold; color: var(--gold-bright); text-align: center; }
-    .roll-entry   { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
-                    padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-    .roll-entry.mine { border-color: var(--gold-bright); }
-    .roll-who     { font-size: 12px; color: var(--muted); }
-    .roll-total   { font-size: 28px; font-weight: bold; color: var(--text); line-height: 1.1; }
-    .roll-dice    { font-size: 12px; color: var(--muted); }
-    .roll-outcome { font-size: 13px; color: var(--text); line-height: 1.5; }
+    /* Rolls */
+    .roll-entry   { background: var(--tile-none); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+    .roll-entry.mine { border-color: var(--go); }
+    .roll-who, .roll-dice, .seq-dice, .event-roll-dice, .group-roll-status { font-size: 14px; color: var(--soft); }
+    .roll-total   { font-size: 30px; font-weight: bold; line-height: 1.1; }
 
-    /* Sequence modal (collapsed room, vault) */
-    .seq-modal {
-      display: none; position: fixed; inset: 0; z-index: 70;
-      background: rgba(0,0,0,.85); align-items: center; justify-content: center; padding: 20px;
-    }
-    .seq-modal.visible { display: flex; }
-    .seq-sheet {
-      background: var(--surface); border-radius: 12px; padding: 24px;
-      max-width: 400px; width: 100%; display: flex; flex-direction: column; gap: 14px;
-      border: 1px solid var(--border);
-    }
-    .seq-icon  { font-size: 36px; text-align: center; }
-    .seq-title { font-size: 18px; font-weight: bold; color: var(--text); text-align: center; }
-    .seq-body  { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.6; }
-    .seq-result-good { font-size: 22px; font-weight: bold; color: var(--gold-bright); text-align: center; }
-    .seq-result-bad  { font-size: 22px; font-weight: bold; color: #e74c3c; text-align: center; }
-    .seq-dice  { font-size: 12px; color: var(--muted); text-align: center; }
-    .seq-btn   {
-      padding: 12px; border-radius: 7px; border: none;
-      background: var(--gold); color: #e8f5ee; font-family: inherit;
-      font-size: 14px; font-weight: bold; cursor: pointer; transition: opacity .15s;
-    }
-    .seq-btn:disabled { opacity: .4; cursor: not-allowed; }
-    .seq-btn-danger { background: #c0392b; }
-
-    /* Vault button in HUD */
-    .vault-btn {
-      padding: 9px; border-radius: 7px; border: 1px solid #d4a843;
-      background: #2a2310; color: #d4a843; font-family: inherit;
-      font-size: 13px; font-weight: bold; cursor: pointer; display: none;
-    }
-    .vault-btn.visible { display: block; }
-    .vault-btn:disabled { opacity: 0.5; cursor: default; }
-    .stuck-badge, .debuff-badge { font-size: 10px; color: #e0b070; border: 1px solid #e0b070; border-radius: 3px; padding: 0 4px; margin-left: 3px; }
-    .player-token.stuck { outline: 2px dashed #e0e0e0; outline-offset: 1px; }
-    .player-token.stuck::after { content: attr(data-stuck); position: absolute; left: 50%; top: -19px; transform: translateX(-50%); font-size: 12px; }
-
-    /* Event interaction modal */
-    .event-modal {
-      display: none; position: fixed; inset: 0; z-index: 60;
-      background: rgba(0,0,0,.8); align-items: center; justify-content: center; padding: 20px;
-    }
-    .event-modal.visible { display: flex; }
-    .event-sheet {
-      background: var(--surface); border-radius: 12px; padding: 22px 24px;
-      max-width: 400px; width: 100%; display: flex; flex-direction: column; gap: 12px;
-      border: 1px solid var(--border);
-    }
-    .event-sheet h3  { font-size: 16px; font-weight: bold; color: var(--gold-bright); margin: 0; }
-    .event-sheet p   { font-size: 13px; color: var(--muted); margin: 0; }
-    .event-btn-group { display: flex; flex-direction: column; gap: 6px; }
-    .event-choice-btn {
-      padding: 10px 14px; border-radius: 7px; border: 1px solid var(--border);
-      background: var(--surface2); color: var(--text); font-family: inherit;
-      font-size: 13px; cursor: pointer; text-align: left; transition: border-color .15s;
-    }
-    .event-choice-btn:hover { border-color: var(--gold-bright); }
-    .event-roll-btn {
-      padding: 12px; border-radius: 7px; border: none;
-      background: var(--gold); color: #e8f5ee; font-family: inherit;
-      font-size: 14px; font-weight: bold; cursor: pointer;
-    }
-    .event-roll-result { font-size: 22px; font-weight: bold; color: var(--gold-bright); text-align: center; }
-    .event-roll-dice   { font-size: 12px; color: var(--muted); text-align: center; }
-    .group-roll-status { font-size: 12px; color: var(--muted); font-style: italic; }
-    .discard-item-btn {
-      padding: 9px 12px; border-radius: 7px; border: 1px solid var(--border);
-      background: var(--surface2); color: var(--text); font-family: inherit;
-      font-size: 13px; cursor: pointer; text-align: left; transition: border-color .15s;
-    }
-    .discard-item-btn:hover { border-color: #c0392b; }
-
-    /* Stair button on tile */
-    .stair-btn {
-      position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
-      font-size: 9px; padding: 2px 7px; border-radius: 8px; border: none;
-      background: var(--gold); color: #e8f5ee; cursor: pointer;
-      font-family: inherit; font-weight: bold; white-space: nowrap; z-index: 5;
-    }
-    .stair-btn:hover { opacity: .85; }
-
-    /* Inventory panel */
-    .inventory-section { display: flex; flex-direction: column; gap: 4px; }
-    .inventory-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-    .inventory-empty { font-size: 11px; color: var(--muted); font-style: italic; padding: 2px 0; }
-    .inv-item {
-      background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
-      padding: 5px 8px; cursor: default; position: relative;
-    }
-    .inv-item.mine { cursor: pointer; border-color: #3a5a3a; }
-    .inv-item.mine:hover { border-color: var(--gold-bright); }
-    .inv-item-name { font-size: 11px; font-weight: bold; color: var(--text); }
-    .inv-item-type { font-size: 9px; color: var(--muted); text-transform: uppercase; }
-    .inv-tooltip {
-      display: none; position: absolute; left: 100%; top: 0; margin-left: 8px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px 12px; width: 240px; z-index: 100; font-size: 12px;
-      box-shadow: 0 8px 24px rgba(0,0,0,.6);
-    }
-    .inv-item.mine:hover .inv-tooltip { display: block; }
-    .inv-tooltip-name   { font-size: 13px; font-weight: bold; margin-bottom: 4px; color: var(--text); }
-    .inv-tooltip-flavor { font-size: 11px; color: var(--muted); font-style: italic; margin-bottom: 6px; }
-    .inv-tooltip-rules  { font-size: 11px; color: var(--text); line-height: 1.6; white-space: pre-wrap; }
-
-    /* Floor tabs */
-    .floor-tabs { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 20; }
-    .floor-tab { padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; font-family: inherit; transition: all .15s; }
-    .floor-tab.active { background: var(--gold); color: #e8f5ee; border-color: transparent; font-weight: bold; }
+    /* Step-by-step pop-ups */
+    .seq-icon  { font-size: 36px; line-height: 1.2; text-align: center; }
+    .seq-body  { color: var(--soft); text-align: center; }
+    .seq-dice, .event-roll-dice, .event-roll-result, .seq-result-good, .seq-result-bad { text-align: center; }
+    .seq-result-good, .seq-result-bad, .event-roll-result { font-size: 24px; font-weight: bold; }
+    .seq-result-good, .event-roll-result { color: var(--go-text); }
+    .seq-result-bad  { color: #ff9a8c; }
+    .event-sheet p   { color: var(--soft); margin: 0; }
+    .event-btn-group { display: flex; flex-direction: column; gap: 8px; }
   </style>
 </head>
 <body>
@@ -565,85 +547,108 @@
 </div>
 
 <!-- ══ GAME SCREEN ═══════════════════════════════════════════════════════════ -->
-<div id="screen-game">
+<div id="screen-game" data-panel="you">
 
-  <!-- HUD sidebar -->
-  <div class="hud">
-    <div class="hud-title">🏚 BETRAYAL</div>
-
-    <!-- Active turn -->
-    <div class="turn-box">
-      <div class="turn-label">Current Turn</div>
-      <div class="turn-name" id="hud-turn-name">—</div>
-      <div style="height:8px"></div>
-      <div class="moves-left" id="hud-moves">—</div>
-      <div class="moves-label" id="hud-moves-label">roll to move</div>
+  <header class="topbar">
+    <div class="hud-title">Betrayal</div>
+    <div class="turn-order" id="turn-order" aria-label="Turn order"></div>
+    <div class="game-facts">
+      <span>Omens drawn <strong class="omen-count"></strong></span>
+      <span>Game code <strong class="game-code"></strong></span>
     </div>
+  </header>
 
-    <button class="btn btn-green btn-roll" id="btn-roll" disabled>▶ Start Turn</button>
-    <button class="btn btn-end" id="btn-end-turn" disabled>End Turn</button>
+  <div class="turn-status">
+    <div class="turn-name" id="hud-turn-name">—</div>
+    <div class="turn-moves"><span class="moves-left" id="hud-moves"></span> <span id="hud-moves-label"></span></div>
+  </div>
 
-    <!-- Damage resolution banner -->
+  <main class="board-area" id="board-area">
+    <div class="board-canvas" id="board-canvas"></div>
+    <div class="floor-tabs">
+      <button class="floor-tab" data-floor="upper" onclick="switchFloor('upper')">Upper<span class="floor-dots"></span></button>
+      <button class="floor-tab active" data-floor="ground" onclick="switchFloor('ground')">Ground<span class="floor-dots"></span></button>
+      <button class="floor-tab" data-floor="basement" onclick="switchFloor('basement')">Basement<span class="floor-dots"></span></button>
+    </div>
+    <div class="zoom-tools">
+      <button class="zoom-step" id="btn-zoom-out" aria-label="Zoom out">−</button>
+      <button id="btn-center">Center on me</button>
+      <button class="zoom-step" id="btn-zoom-in" aria-label="Zoom in">+</button>
+    </div>
+    <button class="show-side" id="btn-show-side">Log and players</button>
+  </main>
+
+  <section class="actions" aria-label="What you can do">
     <div class="damage-banner" id="damage-banner">
-      <div class="damage-title">⚠ Take Damage</div>
+      <div class="damage-title">Take damage</div>
       <div class="damage-desc" id="damage-desc"></div>
       <div class="damage-stats" id="damage-stat-btns"></div>
     </div>
-
-    <!-- Vault attempt button — shown when standing in the vault -->
+    <div class="card-pending-indicator" id="card-pending-indicator"></div>
     <button class="vault-btn" id="btn-vault">🔒 Attempt to Open Vault</button>
     <button class="vault-btn" id="btn-slide">🛝 Use the Mystic Slide (Might roll)</button>
-    <div id="token-actions" style="display:flex;flex-direction:column;gap:6px"></div>
-
-    <!-- Compact indicator shown to non-active players -->
-    <div class="card-pending-indicator" id="card-pending-indicator"></div>
-
-    <!-- Inventory -->
-    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Inventory</div>
-    <div class="inventory-section" id="hud-inventory"></div>
-
-    <!-- Players -->
-    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Players</div>
-    <div class="players-list" id="hud-players"></div>
-
-    <!-- Log -->
-    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Log</div>
-    <div class="log-box" id="game-log"></div>
-  </div>
-
-  <!-- Board -->
-  <div class="board-area" id="board-area">
-    <div class="floor-tabs">
-      <button class="floor-tab active" data-floor="ground" onclick="switchFloor('ground')">Ground</button>
-      <button class="floor-tab" data-floor="upper" onclick="switchFloor('upper')">Upper</button>
-      <button class="floor-tab" data-floor="basement" onclick="switchFloor('basement')">Basement</button>
+    <div id="token-actions"></div>
+    <div class="turn-buttons">
+      <button class="btn btn-roll" id="btn-roll" disabled>Start turn</button>
+      <button class="btn btn-end" id="btn-end-turn" disabled>End turn</button>
     </div>
-    <div class="board-canvas" id="board-canvas"></div>
-  </div>
+  </section>
+
+  <section class="me-panel" aria-label="You">
+    <div class="me-traits" id="hud-me"></div>
+    <div class="me-items">
+      <div class="me-items-title">Items and omens</div>
+      <div class="inventory-section" id="hud-inventory"></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="side-tabs">
+      <button class="tab-btn" data-show="log">Log</button>
+      <button class="tab-btn" data-show="players">Players</button>
+      <button class="tab-btn hide-side" id="btn-hide-side">Hide</button>
+    </div>
+    <div class="side-body" id="side-body">
+      <div class="panel-log"><div class="log-box" id="game-log"></div></div>
+      <div class="panel-players">
+        <div class="game-facts phone-facts">
+          <span>Omens drawn <strong class="omen-count"></strong></span>
+          <span>Game code <strong class="game-code"></strong></span>
+        </div>
+        <div class="players-list" id="hud-players"></div>
+      </div>
+    </div>
+  </aside>
+
+  <nav class="phone-tabs">
+    <button class="tab-btn" data-show="you">You</button>
+    <button class="tab-btn" data-show="players">Players</button>
+    <button class="tab-btn" data-show="log">Log</button>
+  </nav>
 </div>
 
 <div class="update-banner" id="update-banner">A new version of the game is available.<button onclick="location.reload()">Reload now</button></div>
 
 <!-- Roll result pop-up — shows the number rolled and what it did -->
 <div class="roll-modal" id="roll-modal">
-  <div class="roll-sheet" id="roll-sheet"></div>
+  <div class="sheet roll-sheet" id="roll-sheet"></div>
 </div>
 
 <!-- Sequence modal — step-through for collapsed room, vault, etc. -->
 <div class="seq-modal" id="seq-modal">
-  <div class="seq-sheet" id="seq-sheet"></div>
+  <div class="sheet seq-sheet" id="seq-sheet"></div>
 </div>
 
 <!-- Event interaction modal — roll, choice, or item discard -->
 <div class="event-modal" id="event-modal">
-  <div class="event-sheet" id="event-sheet">
+  <div class="sheet event-sheet" id="event-sheet">
     <!-- content injected by JS -->
   </div>
 </div>
 
 <!-- Card modal — full card display when a room card is triggered -->
 <div class="card-modal" id="card-modal">
-  <div class="card-sheet">
+  <div class="sheet card-sheet">
     <div class="card-sheet-header">
       <span class="card-type-pill" id="card-modal-pill"></span>
       <span class="card-room" id="card-modal-room"></span>
@@ -656,22 +661,37 @@
   </div>
 </div>
 
+<!-- One of my items or omens, opened from the bottom panel -->
+<div class="item-modal" id="item-modal">
+  <div class="sheet" role="dialog" aria-labelledby="item-modal-name">
+    <div class="card-sheet-header"><span class="card-type-pill" id="item-modal-pill"></span></div>
+    <div class="card-name" id="item-modal-name"></div>
+    <div class="card-flavor" id="item-modal-flavor"></div>
+    <div class="card-rules" id="item-modal-rules"></div>
+    <button class="seq-btn" id="btn-item-close">Close</button>
+  </div>
+</div>
+
 <!-- Haunt overlay — shown to each player privately when haunt triggers -->
 <div class="haunt-overlay" id="haunt-overlay">
-  <div class="haunt-title">☠ THE HAUNT BEGINS</div>
-  <div class="haunt-traitor" id="haunt-traitor-line"></div>
-  <div class="haunt-role-box">
-    <div class="haunt-role-label" id="haunt-role-label"></div>
-    <div class="haunt-secret-text" id="haunt-secret-text"></div>
+  <div class="sheet">
+    <div class="haunt-title">The haunt begins</div>
+    <div class="haunt-traitor" id="haunt-traitor-line"></div>
+    <div>
+      <div class="haunt-role-label" id="haunt-role-label"></div>
+      <div class="haunt-secret-text" id="haunt-secret-text"></div>
+    </div>
+    <button class="haunt-dismiss" onclick="document.getElementById('haunt-overlay').classList.remove('visible')">I have read my objectives</button>
   </div>
-  <button class="haunt-dismiss" onclick="document.getElementById('haunt-overlay').classList.remove('visible')">I have read my objectives — Continue</button>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
 // ── Constants ────────────────────────────────────────────────────────────────
-const TILE_SIZE = 80;
-const TILE_GAP  = 0; // tiles are flush
+// The stacked layout for phones. Keep this condition the same as the one in the styles.
+const COMPACT = window.matchMedia?.('(max-width: 980px), (max-height: 520px)');
+// Room size on the board, and the distance from one room to the next
+const boardSizes = () => COMPACT?.matches ? { tile: 108, step: 118 } : { tile: 164, step: 180 };
 
 const CHARACTERS = [
   { id: 'darrin_williams',     name: 'Darrin "Flash" Williams', age: 20, height: "5'11\"", weight: '188 lbs', hobbies: 'Track, Music, Shakespearean Literature', birthday: 'June 6th',      color: '#e74c3c',
@@ -808,9 +828,25 @@ function renderHudPipTrack(track, currentIdx, category) {
     if (i === 0)               cls += ' pip-zero';
     else if (i === currentIdx) cls += category === 'physical' ? ' pip-active-physical' : ' pip-active-mental';
     else if (i < currentIdx)   cls += ' pip-filled';
-    return `<div class="${cls}" title="${val}">${val}</div>`;
+    return `<div class="${cls}">${i === 0 ? '✕' : val}</div>`;
   }).join('');
 }
+
+const TRAITS = { speed: 'physical', might: 'physical', sanity: 'mental', knowledge: 'mental' };
+function traitRows(p) {
+  return Object.entries(TRAITS).map(([stat, kind]) => {
+    const s = p.stats[stat];
+    return `<div class="trait" data-stat="${stat}"><span>${cap(stat)}</span>
+      <div class="hud-pips" role="img" aria-label="${cap(stat)} ${s.value}">${renderHudPipTrack(s.track, s.index, kind)}</div></div>`;
+  }).join('');
+}
+const playerColor = (p) => CHARACTERS.find(c => c.id === p.character)?.color || '#888';
+const dot = (p) => `<span class="hud-dot" style="background:${playerColor(p)}" title="${escHtml(p.name)}"></span>`;
+const statusBadges = (p) =>
+  (!p.connected ? '<span class="offline" title="Not connected">⚡</span>' : '') +
+  (p.activeDebuffs?.includes('lights_out') ? '<span class="debuff-badge" title="Lights Out: only 1 move per turn">💡 dark</span>' : '') +
+  (p.activeDebuffs?.includes('grave_dirt') ? '<span class="debuff-badge" title="Grave Dirt: 1 physical damage at the start of each turn, until you end a turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio or Tower">⚰️ dirt</span>' : '') +
+  (p.stuck || []).map(s => `<span class="stuck-badge" title="${stuckTitle(s)}">${STUCK_ICONS[s.kind]} stuck</span>`).join('');
 
 // ── Character select state ────────────────────────────────────────────────────
 let selectedCharId = null;
@@ -991,19 +1027,36 @@ function renderHUD(state) {
   const activePlayer = state.players.find(p => p.id === state.activePlayerId);
   const isMyTurn = me?.id === state.activePlayerId;
 
-  document.getElementById('hud-turn-name').textContent = activePlayer?.name || '—';
+  const turnName = document.getElementById('hud-turn-name');
+  turnName.textContent = isMyTurn ? 'Your turn' : activePlayer ? `${activePlayer.name}'s turn` : '—';
+  turnName.classList.toggle('mine', isMyTurn);
 
   const movesEl    = document.getElementById('hud-moves');
   const movesLabel = document.getElementById('hud-moves-label');
-
   if (state.movesRemaining === null) {
-    movesEl.textContent    = '—';
-    movesLabel.textContent = isMyTurn ? 'your turn — start!' : 'waiting…';
+    movesEl.textContent    = '';
+    movesLabel.textContent = 'not started';
+  } else if (isMyTurn && me?.stuck?.length) {
+    movesEl.textContent    = '';
+    movesLabel.textContent = `${me.stuck[0].text} — can't act`;
   } else {
     movesEl.textContent    = state.movesRemaining;
-    movesLabel.textContent = isMyTurn && me?.stuck?.length ? `${me.stuck[0].text} — can't act`
-      : `move${state.movesRemaining !== 1 ? 's' : ''} remaining`;
+    movesLabel.textContent = state.turnMoves == null ? 'moves left' : `of ${state.turnMoves} moves left`;
   }
+
+  // Top bar
+  const alive  = state.players.filter(p => p.status === 'alive');
+  const nextUp = alive[(alive.findIndex(p => p.id === state.activePlayerId) + 1) % alive.length];
+  document.getElementById('turn-order').innerHTML = alive.map(p => {
+    const active = p.id === state.activePlayerId;
+    return `<div class="turn-chip${active ? ' active' : ''}">${dot(p)}<span class="chip-name">${p.id === me?.id ? 'You' : escHtml(p.name)}</span>` +
+      `${p.connected ? '' : '<span class="offline" title="Not connected">⚡</span>'}${active ? '<small>playing now</small>' : p === nextUp ? '<small>next</small>' : ''}</div>`;
+  }).join('');
+  document.querySelectorAll('.omen-count').forEach(el => { el.textContent = state.omenCount ?? 0; });
+  document.querySelectorAll('.game-code').forEach(el => { el.textContent = session?.code || ''; });
+  document.querySelectorAll('.floor-tab').forEach(tab => {
+    tab.querySelector('.floor-dots').innerHTML = alive.filter(p => p.position.floor === tab.dataset.floor).map(dot).join('');
+  });
 
   const rollBtn    = document.getElementById('btn-roll');
   const endBtn     = document.getElementById('btn-end-turn');
@@ -1023,6 +1076,8 @@ function renderHUD(state) {
   endBtn.disabled     = !isMyTurn || !!state.pendingCard || hasDamage || hasInteraction ||
     (state.movesRemaining === null && !!me?.activeDebuffs?.includes('grave_dirt'));   // the damage at turn start can't be skipped
   resolveBtn.disabled = !isMyTurn || !state.pendingCard;
+  rollBtn.hidden = !isMyTurn || state.movesRemaining !== null;
+  endBtn.hidden  = !isMyTurn || hasDamage;
 
   // Vault button — show only when active player is standing in an unopened vault
   const vaultBtn = document.getElementById('btn-vault');
@@ -1149,7 +1204,7 @@ function renderHUD(state) {
     const pd = state.pendingDamage;
     dmgBanner.classList.add('visible');
     document.getElementById('damage-desc').textContent =
-      `Take ${pd.remaining} ${pd.type === 'any' ? '' : pd.type + ' '}damage — choose a stat to reduce.`;
+      `Take ${pd.remaining} ${pd.type === 'any' ? '' : pd.type + ' '}damage. Choose a trait to lower.`;
 
     const btns = document.getElementById('damage-stat-btns');
     btns.innerHTML = '';
@@ -1162,7 +1217,7 @@ function renderHUD(state) {
       const val = me?.stats[stat]?.value ?? '?';
       const btn = document.createElement('button');
       btn.className = `btn-damage-stat ${cat}`;
-      btn.textContent = `${stat.toUpperCase()} (${val})`;
+      btn.textContent = `${cap(stat)} (${val})`;
       btn.addEventListener('click', () => {
         socket.emit('game:applyDamage', { token: session.token, stat, amount: 1 }, (res) => {
           if (!res.ok) console.warn('Damage failed:', res.error);
@@ -1174,67 +1229,17 @@ function renderHUD(state) {
     dmgBanner.classList.remove('visible');
   }
 
-  // Players list — mine expanded by default, others collapsed
-  // Preserve manual expand/collapse state across re-renders
-  const list = document.getElementById('hud-players');
-  const prevExpanded = new Set(
-    [...list.querySelectorAll('.hud-player.expanded')].map(el => el.dataset.pid)
-  );
-
-  list.innerHTML = '';
-  state.players.forEach(p => {
-    const isActive  = p.id === state.activePlayerId;
-    const isMe      = p.id === session?.playerId;
-    const ch        = CHARACTERS.find(c => c.id === p.character);
-    // Expand if: it's me, OR was previously manually expanded
-    const expanded  = isMe || prevExpanded.has(p.id);
-
-    const card = document.createElement('div');
-    card.className = `hud-player${isActive ? ' active-turn' : ''}${expanded ? ' expanded' : ''}`;
-    card.dataset.pid = p.id;
-
-    card.innerHTML = `
-      <div class="hud-player-header">
-        <div class="hud-player-name">
-          <span class="hud-dot" style="background:${ch?.color || '#555'}"></span>
-          ${p.name}
-          ${isMe ? `<span style="color:var(--gold-bright);font-size:10px">(you)</span>` : ''}
-          ${!p.connected ? `<span style="color:#e74c3c;font-size:10px">⚡</span>` : ''}
-          ${(p.activeDebuffs || []).includes('lights_out') ? `<span title="Lights Out: only 1 move per turn" style="font-size:11px">💡✖</span>` : ''}
-          ${(p.activeDebuffs || []).includes('grave_dirt') ? `<span class="debuff-badge" title="Grave Dirt: 1 physical damage at the start of each turn, until you end a turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio or Tower">⚰️ dirt</span>` : ''}
-          ${(p.stuck || []).map(s => `<span class="stuck-badge" title="${stuckTitle(s)}">${STUCK_ICONS[s.kind]} stuck</span>`).join('')}
-        </div>
-        <span class="hud-player-chevron">▼</span>
-      </div>
-      <div class="hud-player-body">
-        <div style="margin-top:6px">
-          <div class="hud-stat-track-row">
-            <div class="hud-stat-name" style="color:#e07050">SPD</div>
-            <div class="hud-pips">${renderHudPipTrack(p.stats.speed.track, p.stats.speed.index, 'physical')}</div>
-            <div style="font-size:11px;color:#e07050;margin-left:4px;font-weight:bold">${p.stats.speed.value}</div>
-          </div>
-          <div class="hud-stat-track-row">
-            <div class="hud-stat-name" style="color:#e07050">MGT</div>
-            <div class="hud-pips">${renderHudPipTrack(p.stats.might.track, p.stats.might.index, 'physical')}</div>
-            <div style="font-size:11px;color:#e07050;margin-left:4px;font-weight:bold">${p.stats.might.value}</div>
-          </div>
-          <div class="hud-stat-track-row">
-            <div class="hud-stat-name" style="color:#5090e0">SAN</div>
-            <div class="hud-pips">${renderHudPipTrack(p.stats.sanity.track, p.stats.sanity.index, 'mental')}</div>
-            <div style="font-size:11px;color:#5090e0;margin-left:4px;font-weight:bold">${p.stats.sanity.value}</div>
-          </div>
-          <div class="hud-stat-track-row">
-            <div class="hud-stat-name" style="color:#5090e0">KNW</div>
-            <div class="hud-pips">${renderHudPipTrack(p.stats.knowledge.track, p.stats.knowledge.index, 'mental')}</div>
-            <div style="font-size:11px;color:#5090e0;margin-left:4px;font-weight:bold">${p.stats.knowledge.value}</div>
-          </div>
-        </div>
-      </div>`;
-
-    // Toggle expand/collapse on click
-    card.addEventListener('click', () => card.classList.toggle('expanded'));
-    list.appendChild(card);
-  });
+  // My traits, and everyone's in the players list
+  document.getElementById('hud-me').innerHTML = !me ? '' :
+    `<div class="me-name">${dot(me)}${escHtml(CHARACTERS.find(c => c.id === me.character)?.name || me.name)}${statusBadges(me)}</div>
+     <div class="trait-grid">${traitRows(me)}</div>`;
+  document.getElementById('hud-players').innerHTML = state.players.map(p => `
+    <section class="hud-player" data-pid="${p.id}">
+      <div class="hud-player-name">${dot(p)}${escHtml(p.name)}${p.id === me?.id ? ' (you)' : ''}
+        <small>${escHtml(CHARACTERS.find(c => c.id === p.character)?.name)}, ${p.status === 'alive' ? cap(p.position.floor) : 'dead'}</small>${statusBadges(p)}</div>
+      ${traitRows(p)}
+      <div class="hud-carrying">Carrying: ${(p.items || []).map(id => escHtml(ALL_CARDS[id]?.name || id.replace(/_/g, ' '))).join(', ') || 'nothing'}</div>
+    </section>`).join('');
 
   // Inventory
   renderInventory(state);
@@ -1250,16 +1255,100 @@ function renderHUD(state) {
   });
 }
 
+// ── Panels ────────────────────────────────────────────────────────────────────
+// On a phone one panel shows at a time (you, players or log). On a wide screen your panel is
+// always there, so "you" shows the log beside the board.
+const gameScreen = document.getElementById('screen-game');
+function showPanel(name) {
+  gameScreen.dataset.panel = name;
+  document.querySelectorAll('.tab-btn[data-show]').forEach(b => {
+    const on = b.closest('.side-tabs') ? (b.dataset.show === 'players') === (name === 'players') : b.dataset.show === name;
+    b.setAttribute('aria-pressed', String(on));
+  });
+  document.getElementById('side-body').scrollTop = 0;
+}
+document.querySelectorAll('.tab-btn[data-show]').forEach(b => b.addEventListener('click', () => showPanel(b.dataset.show)));
+document.getElementById('btn-hide-side').addEventListener('click', () => gameScreen.classList.add('side-hidden'));
+document.getElementById('btn-show-side').addEventListener('click', () => gameScreen.classList.remove('side-hidden'));
+showPanel('you');
+
+// ── Board view: dragging and zooming ──────────────────────────────────────────
+// `pan` is where the floor's 0,0 room sits, in pixels from the middle of the board area.
+const boardArea = document.getElementById('board-area');
+const pan = { x: 0, y: 0, zoom: 1 };
+function applyPan() {
+  document.getElementById('board-canvas').style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${pan.zoom})`;
+}
+const TOP_INSET = 30;   // the floor buttons cover the top of the board
+function centerOn(x, y) {
+  const { step } = boardSizes();
+  pan.x = -x * step * pan.zoom;
+  pan.y = -y * step * pan.zoom + TOP_INSET;
+  applyPan();
+}
+// Follow me when I move, but leave the board alone while my room and its neighbours are in view
+function keepInView({ x, y }) {
+  const { step } = boardSizes(), room = step * 1.5 * pan.zoom;
+  const offX = Math.abs(pan.x + x * step * pan.zoom), offY = Math.abs(pan.y + y * step * pan.zoom - TOP_INSET);
+  if (offX > Math.max(0, boardArea.clientWidth / 2 - room) || offY > Math.max(0, boardArea.clientHeight / 2 - TOP_INSET - room)) centerOn(x, y);
+}
+function zoomBy(factor, at = { x: 0, y: 0 }) {
+  const zoom = Math.min(1.8, Math.max(0.4, pan.zoom * factor)), k = zoom / pan.zoom;
+  pan.x = at.x - (at.x - pan.x) * k;
+  pan.y = at.y - (at.y - pan.y) * k;
+  pan.zoom = zoom;
+  applyPan();
+}
+const fromMiddle = (cx, cy) => {
+  const r = boardArea.getBoundingClientRect();
+  return { x: cx - r.left - r.width / 2, y: cy - r.top - r.height / 2 };
+};
+const fingers = new Map();
+let dragged = false;   // a drag must not also count as clicking the room under it
+boardArea.addEventListener('pointerdown', (e) => {
+  if (e.button || e.target.closest('.floor-tabs, .zoom-tools, .show-side')) return;
+  if (!fingers.size) dragged = false;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
+});
+window.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  if (!dragged && Math.hypot(e.clientX - f.startX, e.clientY - f.startY) < 6) return;
+  dragged = true;
+  boardArea.classList.add('dragging');
+  const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+  pan.x += (e.clientX - f.x) / fingers.size;
+  pan.y += (e.clientY - f.y) / fingers.size;
+  if (other) {
+    const before = Math.hypot(f.x - other.x, f.y - other.y), after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    if (before > 0) zoomBy(after / before, fromMiddle((e.clientX + other.x) / 2, (e.clientY + other.y) / 2));
+  }
+  f.x = e.clientX; f.y = e.clientY;
+  applyPan();
+});
+const liftFinger = (e) => { if (fingers.delete(e.pointerId) && !fingers.size) boardArea.classList.remove('dragging'); };
+window.addEventListener('pointerup', liftFinger);
+window.addEventListener('pointercancel', liftFinger);
+// Keyboard clicks (detail 0) never come from a drag
+boardArea.addEventListener('click', (e) => { if (dragged && e.detail && !e.target.closest('.floor-tabs, .zoom-tools, .show-side')) { e.stopPropagation(); e.preventDefault(); } }, true);
+boardArea.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 600), fromMiddle(e.clientX, e.clientY)); }, { passive: false });
+document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(1.2));
+document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+document.getElementById('btn-center').addEventListener('click', () => {
+  const me = gameState?.players.find(p => p.id === session?.playerId);
+  if (!me) return;
+  pan.zoom = 1;
+  switchFloor(me.position.floor);
+  centerOn(me.position.x, me.position.y);
+});
+COMPACT?.addEventListener('change', () => { shownFloor = null; if (gameState) renderBoard(gameState); });
+
 // ── Board ──────────────────────────────────────────────────────────────────────
+let shownFloor = null, shownSpot = null;   // what the view was last lined up with
 function switchFloor(floor) {
-  if (myFloor === floor && document.querySelector('.floor-tab.active')?.dataset.floor === floor) return;
   myFloor = floor;
   document.querySelectorAll('.floor-tab').forEach(t => t.classList.toggle('active', t.dataset.floor === floor));
   if (gameState) renderBoard(gameState);
-}
-
-function tilePos(x, y) {
-  return { left: x * TILE_SIZE, top: y * TILE_SIZE };
 }
 
 // ── Stair usage ────────────────────────────────────────────────────────────────
@@ -1276,30 +1365,32 @@ function renderBoard(state) {
 
   const me = state.players.find(p => p.id === session?.playerId);
 
-  // Auto-switch floor tab to follow my token when it changes floor
-  if (me && lastMyFloor !== null && me.position.floor !== lastMyFloor) {
-    switchFloor(me.position.floor);
+  // Show my floor when I arrive, and whenever I change floor
+  if (me && me.position.floor !== lastMyFloor) {
+    lastMyFloor = me.position.floor;
+    return switchFloor(lastMyFloor);
   }
-  lastMyFloor = me?.position.floor ?? null;
 
   const floorBoard = state.board[myFloor];
   if (!floorBoard) return;
 
   const isMyTurn = me?.id === state.activePlayerId;
   const hasRolled = state.movesRemaining !== null;
-  const canMove   = isMyTurn && hasRolled && state.movesRemaining > 0 && !state.pendingCard && !state.pendingDamage && !state.pendingSequence;
+  const canMove   = isMyTurn && hasRolled && state.movesRemaining > 0 && !state.pendingCard && !state.pendingDamage && !state.pendingSequence &&
+    !me.stuck?.length && !state.moveLocked;
 
-  // Find board bounds
-  const coords = Object.values(floorBoard).map(t => ({ x: t.x, y: t.y }));
-  if (coords.length === 0) return;
+  const { tile: size, step } = boardSizes();
+  document.documentElement.style.setProperty('--tile-size', `${size}px`);
+  const place = (el, x, y) => { el.style.left = `${x * step - size / 2}px`; el.style.top = `${y * step - size / 2}px`; };
 
-  const minX = Math.min(...coords.map(c => c.x)) - 2;
-  const minY = Math.min(...coords.map(c => c.y)) - 2;
-  const maxX = Math.max(...coords.map(c => c.x)) + 2;
-  const maxY = Math.max(...coords.map(c => c.y)) + 2;
-
-  canvas.style.width  = `${(maxX - minX + 1) * TILE_SIZE}px`;
-  canvas.style.height = `${(maxY - minY + 1) * TILE_SIZE}px`;
+  // Line up the view: on a new floor, on me or the floor's landing; after that, only as I move
+  const rooms = Object.values(floorBoard);
+  if (!rooms.length) return;
+  const mine = me?.position.floor === myFloor ? me.position : null;
+  const spot = mine && `${mine.x},${mine.y}`;
+  if (shownFloor !== myFloor) { const at = mine || rooms[0]; centerOn(at.x, at.y); }
+  else if (mine && spot !== shownSpot) keepInView(mine);
+  shownFloor = myFloor; shownSpot = spot;
 
   // Stair tiles the active player can use from their current position
   const STAIR_SPECIALS = ['stairs', 'basement_stairs'];
@@ -1330,16 +1421,15 @@ function renderBoard(state) {
 
   // Draw placed tiles
   for (const [key, tile] of Object.entries(floorBoard)) {
-    const px = (tile.x - minX) * TILE_SIZE;
-    const py = (tile.y - minY) * TILE_SIZE;
     const isMoveable = moveableCells.has(key);
     const isMyTile   = me?.position.floor === myFloor &&
                        me.position.x === tile.x && me.position.y === tile.y;
 
-    const el = document.createElement('div');
-    el.className = `tile type-${tile.tileDef.cardType || (tile.tileDef.special === 'starting' ? 'starting' : 'none')}${isMoveable ? ' moveable' : ''}`;
-    el.style.left = px + 'px';
-    el.style.top  = py + 'px';
+    const el = document.createElement(isMoveable ? 'button' : 'div');
+    el.className = `tile type-${tile.tileDef.cardType || 'none'}${isMoveable ? ' moveable' : ''}${isMyTile ? ' mine' : ''}${isMyTile && canMove ? ' can-leave' : ''}`;
+    place(el, tile.x, tile.y);
+    const foot = document.createElement('div');
+    foot.className = 'tile-foot';
 
     // Doors
     for (const d of tile.placedDoors) {
@@ -1358,8 +1448,8 @@ function renderBoard(state) {
     if (tile.tileDef.cardType && !tile.cardDrawn) {
       const badge = document.createElement('div');
       badge.className = `tile-badge badge-${tile.tileDef.cardType}`;
-      badge.textContent = tile.tileDef.cardType.toUpperCase();
-      el.appendChild(badge);
+      badge.textContent = tile.tileDef.cardType;
+      foot.appendChild(badge);
     }
 
     // Tokens left in the room (slide, drip, …)
@@ -1368,30 +1458,31 @@ function renderBoard(state) {
       row.className = 'token-row';
       row.textContent = tile.tokens.map(t => ({slide:'🛝',drip:'💧',skeletons:'💀',blessing:'✨',safe:'🔒',closet:'🚪',smoke:'💨',secret_passage:'🕳',secret_stairs:'🪜',wall_switch:'🧱'}[t] || '●')).join(' ');
       row.title = tile.tokens.map(t => ({drip:'Drip: 1 fewer die on trait rolls here (minimum 1)',smoke:'Smoke: 2 fewer dice on trait rolls here (minimum 1)',blessing:'Blessing: heroes roll 1 extra die on trait rolls here (maximum 8)'}[t] || t.replace(/_/g, ' '))).join('\n');
-      el.appendChild(row);
+      foot.appendChild(row);
     }
 
     // Items lying in the room
     if (tile.droppedItems?.length) {
       const drop = document.createElement('div');
       drop.className = 'dropped-items';
-      drop.textContent = `🎒${tile.droppedItems.length > 1 ? tile.droppedItems.length : ''}`;
+      drop.textContent = `🎒 ${tile.droppedItems.length > 1 ? `${tile.droppedItems.length} items` : ALL_CARDS[tile.droppedItems[0]]?.name || '1 item'}`;
       drop.title = 'Lying here: ' + tile.droppedItems.map(id => ALL_CARDS[id]?.name || id).join(', ');
-      el.appendChild(drop);
+      foot.appendChild(drop);
     }
 
     // Stair button — shown on my current tile if I'm on stairs and can move
     const special = tile.tileDef.special;
     if (isMyTile && myOnStairs && isStairTile(tile)) {
-      const stairLabel = tile.tileId === 'grand_staircase'   ? '▲ Upper Floor'
-                       : tile.tileId === 'upper_landing'      ? '▼ Ground Floor'
+      const stairLabel = tile.tileId === 'grand_staircase'   ? '▲ Upper'
+                       : tile.tileId === 'upper_landing'      ? '▼ Ground'
                        : tile.tileId === 'basement_stairs'    ? '▲ Foyer'
                        : '▼ Basement';
       const sb = document.createElement('button');
       sb.className   = 'stair-btn';
       sb.textContent = stairLabel;
+      sb.title = 'Take the stairs';
       sb.addEventListener('click', (e) => { e.stopPropagation(); useStairs(); });
-      el.appendChild(sb);
+      foot.appendChild(sb);
     }
 
     // Gallery: optionally jump down to the Ballroom (once it has been discovered)
@@ -1400,7 +1491,8 @@ function renderBoard(state) {
         Object.values(state.board.ground || {}).some(t => t.tileId === 'ballroom')) {
       const gb = document.createElement('button');
       gb.className   = 'stair-btn';
-      gb.textContent = '⬇ Jump to Ballroom';
+      gb.textContent = '⬇ Ballroom';
+      gb.title = 'Jump down to the Ballroom';
       gb.addEventListener('click', (e) => {
         e.stopPropagation();
         gb.disabled = true;
@@ -1409,20 +1501,41 @@ function renderBoard(state) {
           else if (res.newFloor) switchFloor(res.newFloor);
         });
       });
-      el.appendChild(gb);
+      foot.appendChild(gb);
     }
 
     // Coal Chute indicator
     if (special === 'coal_chute') {
       const badge = document.createElement('div');
       badge.className = 'tile-badge badge-event';
-      badge.textContent = '▼ BASEMENT';
-      el.appendChild(badge);
+      badge.textContent = '▼ Basement';
+      foot.appendChild(badge);
     }
 
     if (isMoveable) {
       el.addEventListener('click', () => moveToTile(tile.x, tile.y));
     }
+
+    // Explorers in the room
+    const here = state.players.filter(p => p.position.floor === myFloor && p.position.x === tile.x && p.position.y === tile.y);
+    if (here.length) {
+      const row = document.createElement('div');
+      row.className = `tile-tokens${here.length > 3 ? ' crowd' : ''}`;
+      for (const p of here) {
+        const token = document.createElement('div');
+        token.className = 'player-token';
+        token.style.background = playerColor(p);
+        token.textContent = p.name[0].toUpperCase();
+        token.title = p.name;
+        if (p.stuck?.length) {
+          token.classList.add('stuck');
+          token.dataset.stuck = STUCK_ICONS[p.stuck[0].kind];
+        }
+        row.appendChild(token);
+      }
+      el.appendChild(row);
+    }
+    if (foot.childElementCount) el.appendChild(foot);
     canvas.appendChild(el);
   }
 
@@ -1430,45 +1543,15 @@ function renderBoard(state) {
   for (const key of moveableCells) {
     if (floorBoard[key]) continue;
     const [gx, gy] = key.split(',').map(Number);
-    const px = (gx - minX) * TILE_SIZE;
-    const py = (gy - minY) * TILE_SIZE;
-    const ghost = document.createElement('div');
+    const ghost = document.createElement('button');
     ghost.className = 'tile-ghost';
-    ghost.style.left = px + 'px';
-    ghost.style.top  = py + 'px';
+    ghost.textContent = 'Explore';
+    place(ghost, gx, gy);
     ghost.title = 'Explore this doorway';
     ghost.addEventListener('click', () => moveToTile(gx, gy));
     canvas.appendChild(ghost);
   }
 
-  // Player tokens
-  state.players.forEach((p, i) => {
-    if (p.position.floor !== myFloor) return;
-    const ch = CHARACTERS.find(c => c.id === p.character);
-    const px = (p.position.x - minX) * TILE_SIZE;
-    const py = (p.position.y - minY) * TILE_SIZE;
-
-    const sameRoom = state.players.filter(pp => pp.position.x === p.position.x && pp.position.y === p.position.y && pp.position.floor === myFloor);
-    const myIdx    = sameRoom.findIndex(pp => pp.id === p.id);
-    const cols     = Math.ceil(Math.sqrt(sameRoom.length));
-    const row      = Math.floor(myIdx / cols);
-    const col      = myIdx % cols;
-    const spacing  = 20;
-    const startOff = ((cols - 1) * spacing) / 2;
-
-    const token = document.createElement('div');
-    token.className = 'player-token';
-    token.style.background  = ch?.color || '#888';
-    token.style.left = (px + TILE_SIZE / 2 - 9 + col * spacing - startOff) + 'px';
-    token.style.top  = (py + TILE_SIZE / 2 - 9 + row * spacing - (sameRoom.length > 1 ? spacing/2 : 0)) + 'px';
-    token.textContent = p.name[0].toUpperCase();
-    token.title = p.name;
-    if (p.stuck?.length) {
-      token.classList.add('stuck');
-      token.dataset.stuck = STUCK_ICONS[p.stuck[0].kind];
-    }
-    canvas.appendChild(token);
-  });
 }
 
 // ── New-version check ─────────────────────────────────────────────────────────────
@@ -1583,7 +1666,7 @@ function showSequenceModal(state) {
         <div class="seq-icon">🏚</div>
         <div class="seq-title">Collapsed Room</div>
         <div class="seq-body">The floor beneath your feet shifts and groans.<br>You must roll <strong>Speed 5+</strong> or fall through to the basement.</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Speed →</button>` : `<div class="seq-body" style="color:var(--muted);font-style:italic">${state.players.find(p=>p.id===seq.playerId)?.name} is resolving…</div>`}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Speed →</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is resolving…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
           document.getElementById('seq-next-btn').disabled = true;
@@ -1598,7 +1681,7 @@ function showSequenceModal(state) {
         <div class="seq-icon">🎲</div>
         <div class="seq-title">Roll Speed</div>
         <div class="seq-body">Rolling ${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'speed')} — need <strong>5 or higher</strong>.</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
           document.getElementById('seq-next-btn').disabled = true;
@@ -1616,7 +1699,7 @@ function showSequenceModal(state) {
         <div class="${passed ? 'seq-result-good' : 'seq-result-bad'}">${r?.total ?? '?'} — ${passed ? 'SAFE' : 'FAILED'}</div>
         <div class="seq-dice">(${(r?.rolls || []).join(', ')})</div>
         <div class="seq-body">${passed ? 'You catch yourself — the floor holds!' : 'The floor gives way beneath you…'}</div>
-        ${isMe ? `<button class="seq-btn ${passed ? '' : 'seq-btn-danger'}" id="seq-next-btn">${passed ? 'Continue →' : 'Fall to Basement →'}</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
+        ${isMe ? `<button class="seq-btn ${passed ? '' : 'seq-btn-danger'}" id="seq-next-btn">${passed ? 'Continue →' : 'Fall to Basement →'}</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
           document.getElementById('seq-next-btn').disabled = true;
@@ -1632,7 +1715,7 @@ function showSequenceModal(state) {
         <div class="seq-icon">⬇️</div>
         <div class="seq-title">You fell to the basement!</div>
         <div class="seq-body">You crash into the <strong>${seq.landedTileName}</strong>.<br>${dmg > 0 ? `You take <strong>${dmg} physical damage</strong> from the fall.` : 'Miraculously, you take no damage.'}</div>
-        ${isMe ? `<button class="seq-btn seq-btn-danger" id="seq-next-btn">Acknowledge →</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
+        ${isMe ? `<button class="seq-btn seq-btn-danger" id="seq-next-btn">Acknowledge →</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
           document.getElementById('seq-next-btn').disabled = true;
@@ -1651,7 +1734,7 @@ function showSequenceModal(state) {
     modal.classList.add('visible');
     const isBarrier = seq.type === 'barrier_cross';
     const statName  = cap(seq.stat);
-    const waiting   = `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`;
+    const waiting   = `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`;
     if (seq.step === 'roll') {
       sheet.innerHTML = `
         <div class="seq-icon">${isBarrier ? '🚧' : '⚠️'}</div>
@@ -1673,7 +1756,7 @@ function showSequenceModal(state) {
         <div class="${ok ? 'seq-result-good' : 'seq-result-bad'}">${r?.total ?? '?'} — ${ok ? 'SUCCESS' : 'FAILED'}</div>
         <div class="seq-dice">(${(r?.rolls || []).join(', ')})</div>
         <div class="seq-body">${body}</div>
-        ${isMe ? `<button class="seq-btn ${ok ? '' : 'seq-btn-danger'}" id="seq-next-btn">${isBarrier && !ok ? 'OK' : 'Continue →'}</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
+        ${isMe ? `<button class="seq-btn ${ok ? '' : 'seq-btn-danger'}" id="seq-next-btn">${isBarrier && !ok ? 'OK' : 'Continue →'}</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} acknowledging…</div>`}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1691,7 +1774,7 @@ function showSequenceModal(state) {
       ${isMe ? `<div class="event-btn-group">
           <button class="event-choice-btn" data-choice="yes">Yes, go through</button>
           <button class="event-choice-btn" data-choice="no">No, stay here</button></div>`
-        : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${escHtml(who)} is deciding…</div>`}`;
+        : `<div class="seq-body">${escHtml(who)} is deciding…</div>`}`;
     if (isMe) bindSeqChoices();
     return;
   }
@@ -1701,7 +1784,7 @@ function showSequenceModal(state) {
     modal.classList.add('visible');
     const isElev = seq.type === 'elevator';
     const who    = state.players.find(p => p.id === seq.playerId)?.name;
-    const waitingLine = `<div class="seq-body" style="font-style:italic;color:var(--muted)">${who} is choosing…</div>`;
+    const waitingLine = `<div class="seq-body">${who} is choosing…</div>`;
 
     if (isElev && seq.step === 'roll') {
       sheet.innerHTML = `
@@ -1756,7 +1839,7 @@ function showSequenceModal(state) {
     const def = state.players.find(p => p.id === seq.defenderId);
     const atk = state.players.find(p => p.id === seq.attackerId);
     const rolling = state.players.find(p => p.id === seq.playerId)?.name;
-    const waitLine = `<div class="seq-body" style="font-style:italic;color:var(--muted)">${escHtml(rolling)} is rolling…</div>`;
+    const waitLine = `<div class="seq-body">${escHtml(rolling)} is rolling…</div>`;
     if (seq.step === 'attacker_roll') {
       sheet.innerHTML = `
         <div class="seq-icon">⚔️</div>
@@ -1787,10 +1870,10 @@ function showSequenceModal(state) {
     sheet.innerHTML = `
       <div class="seq-icon">🧭</div>
       <div class="seq-title">You discover the ${escHtml(seq.tileName)}!</div>
-      <div class="seq-body">${seq.cardType ? `It has a ${seq.cardType} symbol. ` : ''}Choose how to turn it. One door must face the room you came from (the green door).</div>
+      <div class="seq-body">${seq.cardType ? `It has an ${seq.cardType} symbol. ` : ''}Choose how to turn it. One door must face the room you came from (the green door).</div>
       ${isMe ? `<div class="rot-grid">${seq.options.map((o, i) =>
           `<button class="event-choice-btn rot-opt" data-choice="${i}">${mini(o.doors)}<span>${o.doors.map(cap).join(' &amp; ')}</span></button>`).join('')}</div>`
-        : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${escHtml(who)} is choosing…</div>`}`;
+        : `<div class="seq-body">${escHtml(who)} is choosing…</div>`}`;
     if (isMe) bindSeqChoices();
     return;
   }
@@ -1802,7 +1885,7 @@ function showSequenceModal(state) {
       <div class="seq-icon">🔒</div>
       <div class="seq-title">Opening the Vault</div>
       <div class="seq-body">Rolling <strong>Knowledge (${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'knowledge')})</strong> — need <strong>6 or higher</strong>.</div>
-      ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Knowledge</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
+      ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Knowledge</button>` : `<div class="seq-body">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
     if (isMe) {
       document.getElementById('seq-next-btn').addEventListener('click', () => {
         document.getElementById('seq-next-btn').disabled = true;
@@ -2013,7 +2096,7 @@ function showCardModal(pendingCard) {
 
   // Pill
   const pill = document.getElementById('card-modal-pill');
-  pill.textContent = type.toUpperCase() + ' CARD';
+  pill.textContent = cap(type);
   pill.className   = `card-type-pill pill-${type}`;
 
   // Room
@@ -2121,52 +2204,34 @@ function renderInventory(state) {
     ALL_CARDS[c.id] = c;
   }
 
-  // My inventory — full detail with hover tooltip
-  if (me.items?.length > 0) {
-    const myLabel = document.createElement('div');
-    myLabel.className = 'inventory-label';
-    myLabel.textContent = 'Your items';
-    inv.appendChild(myLabel);
-
-    me.items.forEach(itemId => {
-      const card = ALL_CARDS[itemId];
-      const div = document.createElement('div');
-      div.className = 'inv-item mine';
-      div.innerHTML = `
-        <div class="inv-item-name">${card?.name || itemId}</div>
-        <div class="inv-item-type">${card?.type || ''}</div>
-        <div class="inv-tooltip">
-          <div class="inv-tooltip-name">${card?.name || itemId}</div>
-          ${card?.flavorText ? `<div class="inv-tooltip-flavor">${card.flavorText}</div>` : ''}
-          <div class="inv-tooltip-rules">${card?.rules || 'No description available.'}</div>
-        </div>`;
-      inv.appendChild(div);
-    });
-  } else {
-    const empty = document.createElement('div');
-    empty.className = 'inventory-empty';
-    empty.textContent = 'No items yet';
-    inv.appendChild(empty);
+  if (!me.items?.length) {
+    inv.innerHTML = '<div class="inventory-empty">Nothing yet</div>';
+    return;
   }
-
-  // Other players — names only
-  const others = state.players.filter(p => p.id !== session?.playerId && p.items?.length > 0);
-  others.forEach(p => {
-    const label = document.createElement('div');
-    label.className = 'inventory-label';
-    label.style.marginTop = '8px';
-    label.textContent = `${p.name}'s items`;
-    inv.appendChild(label);
-
-    p.items.forEach(itemId => {
-      const card = ALL_CARDS[itemId];
-      const div = document.createElement('div');
-      div.className = 'inv-item';
-      div.innerHTML = `<div class="inv-item-name">${card?.name || itemId}</div>`;
-      inv.appendChild(div);
-    });
-  });
+  for (const itemId of me.items) {
+    const card = ALL_CARDS[itemId];
+    const btn = document.createElement('button');
+    btn.className = 'inv-item mine';
+    btn.innerHTML = `<span class="inv-item-name">${escHtml(card.name)}</span><span class="inv-item-type ${escHtml(card.type)}">${escHtml(card.type)}</span>`;
+    btn.addEventListener('click', () => showItem(card));
+    inv.appendChild(btn);
+  }
 }
+
+function showItem(card) {
+  const pill = document.getElementById('item-modal-pill');
+  pill.textContent = cap(card.type);
+  pill.className   = `card-type-pill pill-${card.type}`;
+  document.getElementById('item-modal-name').textContent   = card.name;
+  document.getElementById('item-modal-flavor').textContent = card.flavorText || '';
+  document.getElementById('item-modal-rules').textContent  = card.rules || 'No description available.';
+  document.getElementById('item-modal').classList.add('visible');
+  document.getElementById('btn-item-close').focus();
+}
+const closeItem = () => document.getElementById('item-modal').classList.remove('visible');
+document.getElementById('btn-item-close').addEventListener('click', closeItem);
+document.getElementById('item-modal').addEventListener('click', (e) => { if (e.target.id === 'item-modal') closeItem(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeItem(); });
 
 // ── Movement ────────────────────────────────────────────────────────────────────
 function moveToTile(x, y) {
