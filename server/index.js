@@ -789,8 +789,9 @@ function recordRoll(game, title, entries, showAll = false) {
 // that were handed out by effects instead of drawn from a room
 function heldCardDefs(game) {
   const defs = {};
-  for (const p of game.players) {
-    for (const id of p.items) {
+  const lying = Object.values(game.board).flatMap(f => Object.values(f)).map(t => t.droppedItems || []);
+  for (const ids of [...game.players.map(p => p.items), ...lying]) {
+    for (const id of ids) {
       if (defs[id]) continue;
       const c = CARD_DATA.items.find(x => x.id === id) || CARD_DATA.omens.find(x => x.id === id);
       if (c) defs[id] = { id: c.id, name: c.name, type: c.type, flavorText: c.flavorText, rules: c.rules };
@@ -822,6 +823,7 @@ function advanceTurn(game) {
   game.pendingEventRoll   = null;
   game.pendingChoice      = null;
   game.pendingItemDiscard = null;
+  game.promptQueue        = [];
   game.pendingSequence    = null;
   game.pendingDamage      = owed.shift() || null;
   game.damageQueue        = owed;
@@ -891,7 +893,8 @@ function publicState(game) {
           choices: game.pendingChoice.choices }
       : null,
     pendingItemDiscard: game.pendingItemDiscard
-      ? { playerId: game.pendingItemDiscard.playerId }
+      ? { playerId: game.pendingItemDiscard.playerId, mode: game.pendingItemDiscard.mode || 'discard',
+          itemIds: game.pendingItemDiscard.itemIds || null }
       : null,
     hauntTriggered: game.hauntTriggered,
     hauntScenario:  game.hauntScenario,
@@ -1061,19 +1064,68 @@ function playerToRight(game, player) {
   return alive[(idx - 1 + alive.length) % alive.length];   // turns go left, so your right is the player before you
 }
 
+// Rooms you can walk to from here in one step: matching doors, stairs, secret links, and the
+// one-way drops (Coal Chute, Gallery to Ballroom).
+function roomsNextTo(game, tile) {
+  const next = [];
+  for (const dir of tile.placedDoors) {
+    const nb = neighbourCoord(tile.x, tile.y, dir);
+    const t  = game.board[tile.floor]?.[`${nb.x},${nb.y}`];
+    if (t?.placedDoors.includes(opposite(dir))) next.push(t.tileId === 'coal_chute' ? findTileObj(game, 'basement_landing') : t);
+  }
+  const PAIRS = [['grand_staircase', 'upper_landing'], ['foyer', 'basement_stairs'], ...Object.values(game.links || {})];
+  for (const pair of PAIRS) {
+    if (pair.includes(tile.tileId)) next.push(findTileObj(game, pair.find(id => id !== tile.tileId)));
+  }
+  if (tile.tileId === 'gallery') next.push(findTileObj(game, 'ballroom'));
+  return next.filter(Boolean);
+}
+// The explorer the fewest steps away on foot. Ties go to whoever's turn comes next after yours.
 function nearestPlayer(game, player) {
-  const others = game.players.filter(p => p.id !== player.id && p.status === 'alive');
-  if (!others.length) return null;
-  // Simple: pick the one with fewest total tile steps (Manhattan on same floor, +2 for different floor)
-  return others.reduce((best, p) => {
-    const dist = Math.abs(p.position.x - player.position.x) +
-                 Math.abs(p.position.y - player.position.y) +
-                 (p.position.floor !== player.position.floor ? 2 : 0);
-    const bestDist = Math.abs(best.position.x - player.position.x) +
-                     Math.abs(best.position.y - player.position.y) +
-                     (best.position.floor !== player.position.floor ? 2 : 0);
-    return dist < bestDist ? p : best;
-  });
+  const alive  = game.players.filter(p => p.status === 'alive');
+  const me     = alive.findIndex(p => p.id === player.id);
+  const others = [...alive.slice(me + 1), ...alive.slice(0, me)];
+  const seen   = new Set();
+  let ring = [tileAt(game, player.position)].filter(Boolean);
+  while (ring.length) {
+    ring.forEach(t => seen.add(t));
+    const found = others.find(p => ring.includes(tileAt(game, p.position)));
+    if (found) return found;
+    ring = [...new Set(ring.flatMap(t => roomsNextTo(game, t)))].filter(t => !seen.has(t));
+  }
+  return others[0] || null;   // nobody can be reached on foot
+}
+
+// ── Prompts for several explorers ────────────────────────────────────────────
+// Some results ask more than one explorer to decide something. They queue here and are asked
+// one at a time, before the turn moves on.
+const canDrop = (id) => [...CARD_DATA.items, ...CARD_DATA.omens].find(c => c.id === id)?.tradeable !== false;
+// Traits gained when the card was drawn are lost with it. (The Amulet and Bell gains aren't built yet.)
+const LOST_WITH_ITEM = { omen_book: ['knowledge', 2], omen_holy_symbol: ['sanity', 2] };
+function dropInEntranceHall(game, player, itemId) {
+  const hall = findTileObj(game, 'entrance_hall');
+  player.items.splice(player.items.indexOf(itemId), 1);
+  (hall.droppedItems = hall.droppedItems || []).push(itemId);
+  addLog(game, `${player.name}'s ${cardName(itemId)} is blown to the Entrance Hall.`);
+  const lost = LOST_WITH_ITEM[itemId];
+  if (lost) applyStatEffect(game, player, { type: 'stat_loss', stat: lost[0], amount: lost[1] });
+}
+// Ask the next queued explorer. Returns false when nobody is left to ask.
+function startNextPrompt(game) {
+  while (game.promptQueue?.length) {
+    const { kind, playerId } = game.promptQueue.shift();
+    const p = game.players.find(q => q.id === playerId && q.status === 'alive');
+    if (!p) continue;
+    if (kind === 'drop_item') {
+      const itemIds = p.items.filter(canDrop);
+      if (!itemIds.length) continue;
+      game.pendingItemDiscard = { playerId: p.id, mode: 'drop', itemIds };
+    } else {
+      queueStatChoice(game, p, 'Lose 1 from a trait of your choice', Object.keys(p.stats), 'stat_loss', 1);
+    }
+    return true;
+  }
+  return false;
 }
 
 function applyStatEffect(game, player, effect) {
@@ -1102,12 +1154,8 @@ function applyStatEffect(game, player, effect) {
       ? rollDice(effect.damage_dice).total
       : (effect.amount || 1);
     if (dmgAmt > 0) {
-      game.pendingDamage = {
-        playerId: player.id,
-        type: effect.damageType || 'any',
-        amount: dmgAmt,
-        remaining: dmgAmt,
-      };
+      // Queued, because in a group roll several explorers can each owe damage
+      queueDamage(game, { playerId: player.id, type: effect.damageType || 'any', amount: dmgAmt, remaining: dmgAmt });
       addLog(game, `${player.name} must take ${dmgAmt} ${effect.damageType || ''} damage.`);
     }
   } else if (effect.type === 'draw_item') {
@@ -1129,6 +1177,21 @@ function applyStatEffect(game, player, effect) {
       game.pendingCard = { cardType: 'event', card, tileName: here?.tileDef?.name || '', x: player.position.x, y: player.position.y };
       if (game.activePlayerId === player.id) game.movesRemaining = 0;
     }
+  } else if (effect.type === 'drop_item_to_room') {
+    // One of your items lands in the Entrance Hall; you only need asking if there's a choice
+    const droppable = player.items.filter(canDrop);
+    if (!droppable.length)            addLog(game, `${player.name} has no item to lose.`);
+    else if (droppable.length === 1)  dropInEntranceHall(game, player, droppable[0]);
+    else {
+      (game.promptQueue = game.promptQueue || []).push({ kind: 'drop_item', playerId: player.id });
+      addLog(game, `${player.name} must put an item in the Entrance Hall.`);
+    }
+  } else if (effect.type === 'all_lose_one_chosen') {
+    const alive = game.players.filter(p => p.status === 'alive');
+    const me    = alive.findIndex(p => p.id === player.id);
+    game.promptQueue = [...(game.promptQueue || []),
+      ...[...alive.slice(me), ...alive.slice(0, me)].map(p => ({ kind: 'lose_trait', playerId: p.id }))];
+    addLog(game, 'Each explorer loses 1 from a trait of their choice.');
   } else if (effect.type === 'remove_token') {
     const here = tileAt(game, player.position);
     if (here?.tokens) {
@@ -1216,9 +1279,13 @@ function applyThresholdEffects(game, player, thresholds, total, cardName) {
   const match = thresholds.find(t => total >= t.min && total <= t.max);
   if (!match) return;
   for (const eff of (match.effects || [])) {
-    applyStatEffect(game, player, eff);
+    const who = eff.target === 'nearest' ? nearestPlayer(game, player) : player;
+    if (who) applyStatEffect(game, who, eff);
   }
 }
+// Does this result reach explorers other than the one who rolled? Then everyone should see it.
+const affectsOthers = (thresholds, total) => (thresholds.find(t => total >= t.min && total <= t.max)?.effects || [])
+  .some(e => e.target === 'nearest' || e.type === 'all_lose_one_chosen');
 
 // Returns { needsInteraction: bool, interaction: obj }
 function executeEventEffect(game, player, effects, card) {
@@ -1533,14 +1600,17 @@ function executeEventEffect(game, player, effects, card) {
     const pen  = roll?.penalty_if_room;
     const here = tileAt(game, player.position);
     const cardMod = pen && here?.tileId === pen.room ? { label: here.tileDef.name, amount: -pen.penalty_dice } : null;
-    const { dice, note } = stat ? traitDice(game, player, stat, cardMod) : { dice: roll?.dice || 2, note: '' };
+    const extra   = roll?.bonus_if_room;
+    const inBonus = extra && here?.tileId === extra.room;
+    const { dice, note } = stat ? traitDice(game, player, stat, cardMod)
+      : { dice: (roll?.dice || 2) + (inBonus ? extra.bonus_dice : 0), note: inBonus ? `${here.tileDef.name} +${extra.bonus_dice}` : '' };
     game.pendingEventRoll = {
       type: 'single',
       playerId: player.id,
       stat: stat || null,
       dice,
       note,
-      thresholds: roll?.thresholds || [],
+      thresholds: roll?.thresholds || effects.thresholds || [],
       cardName,
     };
     return {
@@ -2526,7 +2596,7 @@ io.on('connection', (socket) => {
         }
         recordRoll(game, per.cardName, entries);
         game.pendingEventRoll = null;
-        if (!startPatioPlacement(game)) advanceTurn(game);
+        if (!startPatioPlacement(game) && !startNextPrompt(game)) advanceTurn(game);
         saveGame(game);
         callback({ok:true, total, rolls, done:true});
         broadcastState(game);
@@ -2541,12 +2611,14 @@ io.on('connection', (socket) => {
       console.log(`[eventRoll] single: player=${player.name} stat=${stat} total=${total} thresholds=${per.thresholds.length}`);
       const lines = captureLog(game, () => applyThresholdEffects(game, target, per.thresholds, total, per.cardName));
       recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name,
-        label: stat ? `${capWord(stat)} (${diceText(diceCount, note)})` : diceText(diceCount),
-        rolls, total, outcome: lines.join(' ') }]);
+        label: stat ? `${capWord(stat)} (${diceText(diceCount, note)})` : diceText(diceCount, note),
+        rolls, total, outcome: lines.join(' ') }], affectsOthers(per.thresholds, total));
       game.pendingEventRoll = null;
       console.log(`[eventRoll] after apply: pendingDamage=${!!game.pendingDamage} pendingChoice=${!!game.pendingChoice}`);
       if (startPatioPlacement(game)) {
         // waiting for the Patio's doorway to be chosen
+      } else if (startNextPrompt(game)) {
+        // waiting for explorers to choose
       } else if (per.endsTurn !== false && !game.pendingDamage && !game.pendingChoice && !game.pendingSequence && !game.pendingCard) {
         advanceTurn(game);
       }
@@ -2580,7 +2652,7 @@ io.on('connection', (socket) => {
         return;
       }
     }
-    if (!game.pendingDamage && !game.pendingEventRoll) advanceTurn(game);
+    if (!startNextPrompt(game) && !game.pendingDamage && !game.pendingEventRoll) advanceTurn(game);
     saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -2596,6 +2668,16 @@ io.on('connection', (socket) => {
 
     const idx = player.items.indexOf(itemId);
     if (idx === -1) return callback({ok:false,error:'You do not have that item.'});
+
+    if (game.pendingItemDiscard.mode === 'drop') {
+      if (!canDrop(itemId)) return callback({ok:false,error:"That can't be dropped."});
+      game.pendingItemDiscard = null;
+      dropInEntranceHall(game, player, itemId);
+      if (!startNextPrompt(game)) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      broadcastState(game);
+      return callback({ok:true});
+    }
 
     player.items.splice(idx, 1);
     // Put it back on the item deck (shuffled in)
@@ -2643,7 +2725,8 @@ io.on('connection', (socket) => {
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.pendingCard)   return callback({ok:false,error:`Resolve the ${game.pendingCard.cardType} card first.`});
     if (game.pendingDamage) return callback({ok:false,error:'Resolve pending damage first.'});
-    if (game.pendingSequence) return callback({ok:false,error:'Finish the current step first.'});
+    if (game.pendingSequence || game.pendingEventRoll || game.pendingChoice || game.pendingItemDiscard)
+      return callback({ok:false,error:'Finish the current step first.'});
 
     // Ending an unstarted turn would dodge the damage
     if (game.movesRemaining === null && hasDebuff(player, 'grave_dirt'))

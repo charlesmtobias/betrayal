@@ -86,10 +86,11 @@ function view(game, playerId, { state = true } = {}) {
   return { read, sent, update, reply: (event, res) => callbacks[event](res), text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
 }
 
-// Run fn with every die landing on the same face (0, 1 or 2).
-async function withDice(face, fn) {
-  const real = Math.random;
-  Math.random = () => (face * 2 + 0.5) / 6;
+// Run fn with every die landing on the same face (0, 1 or 2), or on a list of faces in order
+// (the last one repeats).
+async function withDice(faces, fn) {
+  const real = Math.random, list = [].concat(faces);
+  Math.random = () => ((list.length > 1 ? list.shift() : list[0]) * 2 + 0.5) / 6;
   try { return await fn(); } finally { Math.random = real; }
 }
 

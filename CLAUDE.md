@@ -28,11 +28,11 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 ## DONE (built; rounds 3–5 awaiting Charles's play-testing)
 Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin, ⚡ disconnect flag); 12 characters; board + tile placement with orientation choice; stairs (Grand Staircase↔Upper Landing, Foyer↔Basement stairs), Coal Chute, Collapsed Room, Vault (once/turn), Gallery jump, Mystic Elevator, "What the…?"; barrier rooms, exit rolls, end-of-turn damage, once-per-game bonuses; item/omen/event draws; all 45 event effects incl. Possession, Beckoning (+Patio), Mystic Slide + token, Lights Out; combat (Groundskeeper, Creepy Puppet, Bite); five token cards (Secret Passage, Secret Stairs, Locked Safe, Closet Door, Skeletons); haunt roll, scenario lookup, traitor pick; roll-result pop-ups; inventory; collapsible stat cards; persistence + idle cleanup.
 
-## IN PROGRESS — "round 6"
+## ROUND 6 — complete, awaiting play-test
 1. DONE (tested, awaiting play-test): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
 2. DONE (tested, awaiting play-test): Webs/Debris. `STUCK`, `stuckKinds`, `stuckError` (can't act), `moveError` (stuck, or `game.moveLocked` after a failed attempt to free someone); `game:freeAttempt {targetId}` on the roller's own turn, Might 4+, same room, once per turn per target. Fails are counted in `player.stuckFails[kind]`; at 3 the explorer comes free at their next turn start. Freeing yourself gives the turn's normal moves. New movement actions must check `moveError`, other actions `stuckError`.
 3. DONE (tested, awaiting play-test): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). Not done: ending it when an item raises a trait (needs item effects).
-4. Shrieking Wind 0-result: drop one item into Entrance Hall (client wording for drop mode). Footsteps 0-result: every explorer loses 1 from a trait of their choice (choice queue); Footsteps `target:'nearest'` lands on nearest explorer. NOTE: Footsteps currently does nothing: its thresholds sit at `effects.thresholds` but the `conditional_roll` branch reads `effects.roll.thresholds`, and the Chapel `bonus_if_room` die is ignored.
+4. DONE (tested, awaiting play-test): Shrieking Wind item drop and Footsteps. `game.promptQueue` + `startNextPrompt` ask several explorers one at a time before the turn advances (`drop_item`, `lose_trait`). `nearestPlayer` walks real paths (`roomsNextTo`); ties and unreachable explorers go by turn order. Dropped items sit in `tile.droppedItems` (🎒 on the board). The `damage` effect uses `queueDamage`, so group rolls no longer lose all but the last explorer's damage.
 
 ## OPEN
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
@@ -40,6 +40,10 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
 - The client only sends `game:rejoin` on page load, not on a socket reconnect. After a dropped connection or a redeploy the open page gets no more updates until it is refreshed (from reading the code, not reproduced).
 - Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
+- Dropped items can't be picked up yet: nothing reads `tile.droppedItems` except the board display.
+- Mists from the Walls: the extra damage dice in event rooms (`bonus_if_event_room`) are ignored.
+- Whoops! and Image in the Mirror don't take back the Book / Holy Symbol trait gains (`LOST_WITH_ITEM`, only used by Shrieking Wind).
+- Rules question for Charles: Shrieking Wind lets you lose a droppable omen as "one of your items"; is that right?
 - Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
 - Hanged Men and It Is Meant to Be choice flows need another pass.
 - Beckoning "second player not prompted" never reproduced (probably stale tab).

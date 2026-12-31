@@ -366,6 +366,7 @@
     .rot-opt  { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
     .rot-tile { position: relative; width: 56px; height: 56px; border: 2px solid var(--border);
                 border-radius: 6px; background: var(--surface); }
+    .dropped-items { position: absolute; bottom: 2px; left: 3px; font-size: 11px; z-index: 4; }
     .token-row { position: absolute; top: 2px; right: 3px; font-size: 11px; z-index: 4; }
 
     /* Roll result pop-up */
@@ -1344,6 +1345,15 @@ function renderBoard(state) {
       el.appendChild(row);
     }
 
+    // Items lying in the room
+    if (tile.droppedItems?.length) {
+      const drop = document.createElement('div');
+      drop.className = 'dropped-items';
+      drop.textContent = `🎒${tile.droppedItems.length > 1 ? tile.droppedItems.length : ''}`;
+      drop.title = 'Lying here: ' + tile.droppedItems.map(id => ALL_CARDS[id]?.name || id).join(', ');
+      el.appendChild(drop);
+    }
+
     // Stair button — shown on my current tile if I'm on stairs and can move
     const special = tile.tileDef.special;
     if (isMyTile && myOnStairs && isStairTile(tile)) {
@@ -1824,7 +1834,7 @@ function showEventModal(state) {
       // Active player sees roll button
       const statLabel = per.stat
         ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${diceText(per.dice, per.note)})`
-        : diceText(per.dice);
+        : diceText(per.dice, per.note);
       sheet.innerHTML = `
         <h3>🎲 ${per.cardName}</h3>
         <p>Roll your <strong>${per.stat || 'dice'}</strong> to resolve this event.</p>
@@ -1932,22 +1942,23 @@ function showEventModal(state) {
   // ── Pending item discard ──────────────────────────────────────────────
   if (state.pendingItemDiscard) {
     const pid = state.pendingItemDiscard.playerId;
+    const dropping = state.pendingItemDiscard.mode === 'drop';   // to the Entrance Hall, not the deck
     if (pid !== session?.playerId) {
       const target = state.players.find(p => p.id === pid);
       sheet.innerHTML = `
         <h3>⏳ Waiting…</h3>
-        <p>${target?.name || 'A player'} is choosing an item to discard.</p>`;
+        <p>${target?.name || 'A player'} is choosing an item to ${dropping ? 'lose to the wind' : 'discard'}.</p>`;
       modal.classList.add('visible');
       return;
     }
     const target  = state.players.find(p => p.id === pid);
-    const itemBtns = (target?.items || []).map(itemId => {
+    const itemBtns = (state.pendingItemDiscard.itemIds || target?.items || []).map(itemId => {
       const card = ALL_CARDS[itemId];
       return `<button class="discard-item-btn" data-item="${itemId}">${card?.name || itemId}</button>`;
     }).join('') || '<p>No items to discard.</p>';
     sheet.innerHTML = `
-      <h3>Discard an Item</h3>
-      <p>Choose one of your items to give up:</p>
+      <h3>${dropping ? 'The wind takes an item' : 'Discard an Item'}</h3>
+      <p>${dropping ? 'Choose one of your items. It lands in the Entrance Hall:' : 'Choose one of your items to give up:'}</p>
       <div class="event-btn-group">${itemBtns}</div>`;
     sheet.querySelectorAll('.discard-item-btn').forEach(btn => {
       btn.addEventListener('click', () => {
