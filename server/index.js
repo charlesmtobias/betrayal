@@ -1031,6 +1031,7 @@ function loadSavedGames() {
   for (const file of fs.readdirSync(SAVE_DIR).filter(f => f.endsWith('.json'))) {
     try {
       const game = JSON.parse(fs.readFileSync(path.join(SAVE_DIR,file),'utf8'));
+      game.players.forEach(p => { p.connected = false; });   // until they rejoin
       games[game.code] = game;
       console.log(`[save] restored ${game.code}`);
     } catch(e) { console.error(`[save] failed to load ${file}:`, e.message); }
@@ -1659,7 +1660,7 @@ io.on('connection', (socket) => {
     callback({ok:true,playerId:player.id,code:game.code,phase:game.phase});
     if (game.phase==='lobby') { io.to(game.code).emit('lobby:state', lobbyStateFor(game)); }
     else {
-      socket.emit('game:state', publicState(game));
+      broadcastState(game);   // to everyone, so they see this player is back
       if (game.hauntTriggered && game.secrets?.[player.id]) socket.emit('game:secret', game.secrets[player.id]);
     }
   });

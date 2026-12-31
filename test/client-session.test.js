@@ -59,3 +59,26 @@ test('a result from before you arrived is not replayed', async () => {
   assert.equal(popup(v), false);
   v.close();
 });
+
+test('a reconnect rejoins the game, without losing your place', async () => {
+  const { game, players: [ann] } = await newGame();
+  const v = view(game, ann.id);
+  v.reply('game:rejoin', { ok: true, phase: 'exploration' });
+  v.connect();
+  assert.equal(v.sent.filter(([e]) => e === 'game:rejoin').length, 2);
+  v.reply('game:rejoin', { ok: true, phase: 'exploration' });
+  assert.equal(onGame(v), true);
+  assert.deepEqual(v.alerts, []);
+  v.close();
+});
+
+test('a reconnect to a game that is gone says so', async () => {
+  const { game, players: [ann] } = await newGame();
+  const v = view(game, ann.id);
+  v.reply('game:rejoin', { ok: true, phase: 'exploration' });
+  v.connect();
+  v.reply('game:rejoin', { ok: false, error: 'Session not found.' });
+  assert.match(v.alerts[0], /no longer on the server/);
+  assert.equal(v.storage.getItem('betrayal_session'), null);
+  v.close();
+});

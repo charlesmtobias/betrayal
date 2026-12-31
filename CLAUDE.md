@@ -8,7 +8,7 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 ## Run / deploy
 - Local: `npm install && npm start` (port 3000, or PORT env).
 - Server: files go to `/mnt/betrayal/`, then `docker compose up --build -d` (host 3001 → container 3000).
-- `GET /api/version` returns a BOOT_ID; clients show a "New version — Reload" banner after redeploys. Tell testers to refresh tabs after deploy.
+- `GET /api/version` returns a BOOT_ID; clients show a "New version — Reload" banner after redeploys. Open pages rejoin their game by themselves after a restart, but keep running the old client until reloaded.
 - Tests: `npm test` (needs Node 22+; in `test/`). `helpers.js` runs the real server in-process on a random port with a throwaway `SAVE_DIR`, and acts as three players over socket.io-client; `client-dice.test.js` renders index.html in jsdom with a fake socket. Add tests with each slice.
 
 ## Layout
@@ -38,7 +38,7 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
 - Item effects (weapons, Medical Kit, Smelling Salts…) unusable; many omen once-per-turn abilities unbuilt.
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
-- The client only sends `game:rejoin` on page load, not on a socket reconnect. After a dropped connection or a redeploy the open page gets no more updates until it is refreshed (from reading the code, not reproduced).
+- Lobbies are not saved (only started games are), so a redeploy ends any game still in the lobby. Players get a message and go back to the start screen.
 - Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
 - Picking up items is built (`game:pickUp`, free, any number, own turn, same room). Dropping or trading items by choice is not. Rules question for Charles: does the Book / Holy Symbol give its 2 points to whoever picks it up? Currently yes (`TRAITS_WITH_ITEM`).
 - Mists from the Walls: the extra damage dice in event rooms (`bonus_if_event_room`) are ignored.

@@ -734,12 +734,27 @@ function showScreen(id) {
   document.getElementById('screen-' + id)?.classList.add('active');
 }
 
-// ── Rejoin on load ────────────────────────────────────────────────────────────
-if (session?.token) {
+// ── Rejoin ────────────────────────────────────────────────────────────────────
+// Every new connection has to rejoin: the first one after loading the page, and each one after
+// a dropped connection or a server restart. The server only sends updates to rejoined sockets.
+let wasConnected = false;
+function rejoin() {
+  const reconnecting = wasConnected;
+  wasConnected = true;
+  if (!session?.token) return;
   socket.emit('game:rejoin', { token: session.token }, (res) => {
-    if (!res.ok) { localStorage.removeItem('betrayal_session'); session = null; return; }
+    if (!res.ok) {
+      if (reconnecting) return leaveGame('This game is no longer on the server.');
+      localStorage.removeItem('betrayal_session'); session = null;
+      return;
+    }
     if (res.phase !== 'lobby') showScreen('game');   // in the lobby, lobby:state picks the screen
   });
+}
+function leaveGame(message) {
+  localStorage.removeItem('betrayal_session');
+  alert(message + '\n\nThe page will reload.');
+  window.location.reload();
 }
 
 // ── Create / Join ─────────────────────────────────────────────────────────────
@@ -1467,7 +1482,8 @@ async function checkVersion() {
   } catch (e) { /* offline or server restarting */ }
 }
 checkVersion();
-socket.on('connect', checkVersion);   // runs again after every reconnect, e.g. a rebuild
+// Runs on the first connection and after every reconnect, e.g. a rebuild
+socket.on('connect', () => { checkVersion(); rejoin(); });
 
 // ── Roll result pop-up ────────────────────────────────────────────────────────────
 const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -2071,9 +2087,7 @@ socket.on('game:secret', (secret) => {
 
 // ── Game expired ──────────────────────────────────────────────────────────────────
 socket.on('game:expired', ({ message }) => {
-  localStorage.removeItem('betrayal_session');
-  alert(message + '\n\nThe page will reload.');
-  window.location.reload();
+  leaveGame(message);
 });
 
 // ── Inventory ────────────────────────────────────────────────────────────────────

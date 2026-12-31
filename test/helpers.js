@@ -67,11 +67,12 @@ const HTML = fs.readFileSync(path.join(__dirname, '../client/public/index.html')
   .replace('<script src="/socket.io/socket.io.js"></script>', '');
 
 function view(game, playerId, { state = true } = {}) {
-  const handlers = {}, errors = [], sent = [], callbacks = {};
+  const handlers = {}, errors = [], sent = [], alerts = [], callbacks = {};
   const dom = new JSDOM(HTML, {
     url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
     beforeParse(window) {
       window.localStorage.setItem('betrayal_session', JSON.stringify({ token: 't', playerId, code: game.code }));
+      window.alert = (msg) => { alerts.push(msg); };
       window.io = () => ({ on: (e, f) => { handlers[e] = f; }, emit: (event, data, cb) => { sent.push([event, structuredClone(data)]); callbacks[event] = cb; } });
       window.fetch = async () => ({ json: async () => ({ v: 'x' }) });
       window.addEventListener('error', e => errors.push(e.message));
@@ -81,9 +82,11 @@ function view(game, playerId, { state = true } = {}) {
     handlers['game:state'](JSON.parse(JSON.stringify(publicState(game))));
     if (errors.length) throw new Error(errors.join('\n'));
   };
+  const connect = () => handlers.connect();
+  connect();
   if (state) update();
   const read = (sel) => dom.window.document.querySelector(sel);
-  return { read, sent, update, reply: (event, res) => callbacks[event](res), text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
+  return { read, sent, alerts, connect, update, storage: dom.window.localStorage, reply: (event, res) => callbacks[event](res), text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
 }
 
 // Run fn with every die landing on the same face (0, 1 or 2), or on a list of faces in order
