@@ -1,0 +1,12 @@
+services:
+  betrayal:
+    build: .
+    container_name: betrayal
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    volumes:
+      - ./server/data/saved:/app/server/data/saved

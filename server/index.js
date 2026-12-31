@@ -1,0 +1,2540 @@
+const express  = require('express');
+const http     = require('http');
+const { Server } = require('socket.io');
+const path     = require('path');
+const { v4: uuidv4 } = require('uuid');
+const fs       = require('fs');
+
+const app    = express();
+const server = http.createServer(app);
+const io     = new Server(server);
+const PORT   = process.env.PORT || 3000;
+
+const IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+const IDLE_CHECK_MS   = 15 * 60 * 1000;
+const SAVE_DIR        = path.join(__dirname, 'data', 'saved');
+const DICE_FACES      = [0, 0, 1, 1, 2, 2];
+
+// ─── Static files ──────────────────────────────────────────────────────────
+app.use(express.static(path.join(__dirname, '../client/public')));
+const BOOT_ID = Date.now().toString(36);
+app.get('/api/version', (req, res) => res.set('Cache-Control', 'no-store').json({ v: BOOT_ID }));
+
+// ─── Data ─────────────────────────────────────────────────────────────────
+const TILE_DATA  = JSON.parse(fs.readFileSync(path.join(__dirname, 'data/tiles.json'),  'utf8'));
+const CARD_DATA  = JSON.parse(fs.readFileSync(path.join(__dirname, 'data/cards.json'),  'utf8'));
+const HAUNT_DATA = JSON.parse(fs.readFileSync(path.join(__dirname, 'data/haunts.json'), 'utf8'));
+
+// ─── Character data ────────────────────────────────────────────────────────
+const CHARACTERS = {
+  darrin_williams:      { name:'Darrin "Flash" Williams', age:20,height:"5'11\"",weight:'188 lbs',hobbies:'Track, Music, Shakespearean Literature',birthday:'June 6th',      color:'#e74c3c', statTracks:{speed:[0,4,4,4,5,6,7,7,8],might:[0,2,3,3,4,5,6,6,7],sanity:[0,1,2,3,4,5,5,5,7],knowledge:[0,2,3,3,4,5,5,5,7]}, startIdx:{speed:5,might:3,sanity:3,knowledge:3} },
+  ox_bellows:           { name:'Ox Bellows',               age:23,height:"6'4\"", weight:'288 lbs',hobbies:'Football, Shiny Objects',                birthday:'October 18th', color:'#27ae60', statTracks:{speed:[0,2,2,2,3,4,5,5,6],might:[0,4,5,5,6,6,7,8,8],sanity:[0,2,2,3,4,5,5,6,7],knowledge:[0,2,2,3,3,5,5,6,6]}, startIdx:{speed:5,might:3,sanity:3,knowledge:3} },
+  madame_zostra:        { name:'Madame Zostra',            age:37,height:"5'0\"", weight:'150 lbs',hobbies:'Astrology, Cooking, Baseball',            birthday:'December 10th',color:'#e91e8c', statTracks:{speed:[0,2,3,3,5,5,6,6,7],might:[0,2,3,3,4,5,5,5,6],sanity:[0,4,4,4,5,6,7,8,8],knowledge:[0,1,3,4,4,4,5,6,6]}, startIdx:{speed:3,might:4,sanity:3,knowledge:4} },
+  vivian_lopez:         { name:'Vivian Lopez',             age:42,height:"5'5\"", weight:'142 lbs',hobbies:'Old Movies, Horses',                      birthday:'January 11th', color:'#f39c12', statTracks:{speed:[0,3,4,4,4,4,6,7,8],might:[0,2,2,2,4,4,5,6,6],sanity:[0,4,4,4,5,6,7,8,8],knowledge:[0,4,5,5,5,5,6,6,7]}, startIdx:{speed:4,might:3,sanity:3,knowledge:4} },
+  brandon_jaspers:      { name:'Brandon Jaspers',          age:12,height:"5'1\"", weight:'109 lbs',hobbies:'Computers, Camping, Hockey',              birthday:'May 21st',     color:'#1abc9c', statTracks:{speed:[0,3,4,4,4,5,6,7,8],might:[0,2,3,3,4,5,6,6,7],sanity:[0,3,3,3,4,5,6,7,8],knowledge:[0,1,3,3,5,5,6,6,7]}, startIdx:{speed:3,might:4,sanity:4,knowledge:3} },
+  peter_akimoto:        { name:'Peter Akimoto',            age:13,height:"4'11\"",weight:'98 lbs', hobbies:'Bugs, Basketball',                        birthday:'September 3rd',color:'#9b59b6', statTracks:{speed:[0,3,3,3,4,6,6,7,7],might:[0,2,3,3,4,5,5,6,8],sanity:[0,3,4,4,4,5,6,6,7],knowledge:[0,3,4,4,5,6,7,7,8]}, startIdx:{speed:4,might:3,sanity:4,knowledge:3} },
+  jenny_leclerk:        { name:'Jenny LeClerc',            age:21,height:"5'7\"", weight:'142 lbs',hobbies:'Reading, Soccer',                         birthday:'March 4th',    color:'#3498db', statTracks:{speed:[0,2,3,4,4,4,5,6,8],might:[0,3,4,4,4,4,5,6,8],sanity:[0,1,1,2,4,4,4,5,6],knowledge:[0,2,3,3,4,4,5,6,8]}, startIdx:{speed:4,might:3,sanity:5,knowledge:3} },
+  heather_granville:    { name:'Heather Granville',        age:18,height:"5'2\"", weight:'120 lbs',hobbies:'Television, Shopping',                    birthday:'August 2nd',   color:'#fd79a8', statTracks:{speed:[0,3,3,4,5,6,6,7,8],might:[0,3,3,3,4,5,6,7,8],sanity:[0,3,3,3,4,5,6,6,6],knowledge:[0,2,3,3,4,5,6,7,8]}, startIdx:{speed:3,might:3,sanity:3,knowledge:5} },
+  father_rhinehardt:    { name:'Father Rhinehardt',        age:62,height:"5'9\"", weight:'185 lbs',hobbies:'Fencing, Gardening',                      birthday:'April 29th',   color:'#dfe6e9', statTracks:{speed:[0,2,3,3,4,5,6,7,7],might:[0,1,2,2,4,4,5,5,7],sanity:[0,3,4,5,5,6,7,7,8],knowledge:[0,1,3,3,4,5,6,6,8]}, startIdx:{speed:3,might:3,sanity:5,knowledge:4} },
+  professor_longfellow: { name:'Professor Longdick',       age:57,height:"5'11\"",weight:'153 lbs',hobbies:'Gaelic Music, Drama, Fine Wines',          birthday:'July 27th',    color:'#6c5ce7', statTracks:{speed:[0,2,2,4,4,5,5,6,6],might:[0,1,2,3,4,5,5,6,6],sanity:[0,1,3,3,4,5,5,6,7],knowledge:[0,4,5,5,5,5,6,7,8]}, startIdx:{speed:4,might:3,sanity:3,knowledge:5} },
+  zoe_ingstrom:         { name:'Zoe Ingstrom',             age:8, height:"3'9\"", weight:'49 lbs', hobbies:'Dolls, Music',                            birthday:'November 5th', color:'#74b9ff', statTracks:{speed:[0,4,4,4,4,5,6,8,8],might:[0,2,2,3,3,4,4,6,7],sanity:[0,3,4,5,5,6,6,7,8],knowledge:[0,1,2,3,4,4,5,5,5]}, startIdx:{speed:4,might:4,sanity:3,knowledge:3} },
+  missy_dubourde:       { name:'Missy Dubourde',           age:9, height:"4'2\"", weight:'62 lbs', hobbies:'Swimming, Medicine',                      birthday:'February 14th',color:'#fdcb6e', statTracks:{speed:[0,3,4,5,6,6,6,7,7],might:[0,2,3,3,3,4,5,6,7],sanity:[0,1,2,3,4,5,5,6,7],knowledge:[0,2,3,4,4,5,6,6,6]}, startIdx:{speed:3,might:4,sanity:3,knowledge:4} },
+};
+
+// ─── Game store ────────────────────────────────────────────────────────────
+const games = {};
+
+// ══════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════════════════
+function generateCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code;
+  do { code = Array.from({length:4}, () => chars[Math.floor(Math.random()*chars.length)]).join(''); }
+  while (games[code]);
+  return code;
+}
+
+function rollDice(count) {
+  const rolls = Array.from({length:count}, () => DICE_FACES[Math.floor(Math.random()*6)]);
+  return { rolls, total: rolls.reduce((a,b) => a+b, 0) };
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length-1; i > 0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+// ── Stat helpers ───────────────────────────────────────────────────────────
+function adjustStat(player, stat, delta, haunted) {
+  const s = player.stats[stat];
+  // Pre-haunt: floor at index 1 (lowest value before skull). Post-haunt: floor at 0 (death).
+  const floor = haunted ? 0 : 1;
+  const newIdx = Math.max(floor, Math.min(s.track.length-1, s.index+delta));
+  s.index = newIdx;
+  s.value = s.track[newIdx];
+  // Only die if haunt has started and we hit 0
+  return { newIndex: newIdx, newValue: s.value, died: haunted && newIdx === 0 };
+}
+
+function checkDeath(game, player) {
+  if (!game.hauntTriggered) return false;
+  const isDead = ['speed','might','sanity','knowledge'].some(s => player.stats[s].index === 0);
+  if (isDead && player.status === 'alive') {
+    player.status = 'dead';
+    if (player.items.length > 0) {
+      const key = `${player.position.x},${player.position.y}`;
+      const tile = game.board[player.position.floor]?.[key];
+      if (tile) tile.droppedItems = [...(tile.droppedItems||[]), ...player.items];
+      player.items = [];
+    }
+    addLog(game, `💀 ${player.name} has died!`);
+    if (game.activePlayerId === player.id) advanceTurn(game);
+    return true;
+  }
+  return false;
+}
+
+// ── Tile helpers ───────────────────────────────────────────────────────────
+function rotateDoors(doors, rotation) {
+  const order = ['north','east','south','west'];
+  const steps = (rotation/90) % 4;
+  return doors.map(d => order[(order.indexOf(d)+steps)%4]);
+}
+function opposite(dir) { return {north:'south',south:'north',east:'west',west:'east'}[dir]; }
+function neighbourCoord(x,y,dir) { return {north:{x,y:y-1},south:{x,y:y+1},east:{x:x+1,y},west:{x:x-1,y}}[dir]; }
+
+function findTileDef(tileId) {
+  return [...TILE_DATA.starting, ...TILE_DATA.drawPile].find(t => t.id === tileId);
+}
+
+function isValidPlacement(tileId, rotation, x, y, floorBoard) {
+  const tileDef = findTileDef(tileId);
+  if (!tileDef) return false;
+  const placedDoors = rotateDoors(tileDef.doors, rotation);
+  let connects = false;
+  for (const dir of ['north','east','south','west']) {
+    const nb = neighbourCoord(x,y,dir);
+    const nbTile = floorBoard[`${nb.x},${nb.y}`];
+    if (!nbTile) continue;
+    const myHas = placedDoors.includes(dir);
+    const nbHas = nbTile.placedDoors.includes(opposite(dir));
+    if (myHas && !nbHas) return false;
+    if (!myHas && nbHas) return false;
+    if (myHas && nbHas) connects = true;
+  }
+  return connects;
+}
+
+function drawAndPlaceTile(game, x, y, floor) {
+  const stack = game.decks.tiles;
+  for (let i = 0; i < stack.length; i++) {
+    const tileId = stack[i];
+    const tileDef = findTileDef(tileId);
+    if (!tileDef || !tileDef.floors.includes(floor)) continue;
+    for (const rotation of [0,90,180,270]) {
+      if (isValidPlacement(tileId, rotation, x, y, game.board[floor])) {
+        stack.splice(i,1);
+        const placed = {
+          tileId, tileDef, rotation,
+          placedDoors: rotateDoors(tileDef.doors, rotation),
+          x, y, floor,
+          cardDrawn: false,
+          droppedItems: [],
+        };
+        game.board[floor][`${x},${y}`] = placed;
+        return placed;
+      }
+    }
+  }
+  return null;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// TILE TEXT RULES — barriers, exit rolls, end-of-turn effects, relocation
+// ══════════════════════════════════════════════════════════════════════════
+const BARRIER_ROLLS = {
+  tower:    { stat:'might',  target:3 },
+  catacombs:{ stat:'sanity', target:6 },
+  chasm:    { stat:'speed',  target:3 },
+};
+const EXIT_ROLLS = {
+  attic:        { stat:'speed',     target:3, lose:'might'     },
+  pent_chamber: { stat:'knowledge', target:4, lose:'sanity',    medallion:true },
+  junk_room:    { stat:'might',     target:3, lose:'speed'      },
+  graveyard:    { stat:'sanity',    target:4, lose:'knowledge', medallion:true },
+};
+const END_TURN_DAMAGE = { furnace_room:'physical', crypt:'mental' };
+const ONCE_PER_GAME   = { library:'knowledge', gymnasium:'speed', larder:'might', chapel:'sanity' };
+const FLOOR_ANCHORS   = ['entrance_hall', 'upper_landing', 'basement_landing'];
+
+function tileAt(game, pos) { return game.board[pos.floor]?.[`${pos.x},${pos.y}`] || null; }
+
+// Damage can be queued so several explorers can each owe damage at once
+function queueDamage(game, d) {
+  if (!game.damageQueue) game.damageQueue = [];
+  if (!game.pendingDamage) game.pendingDamage = d; else game.damageQueue.push(d);
+}
+function releaseDamage(game) {
+  game.pendingDamage = (game.damageQueue && game.damageQueue.shift()) || null;
+}
+function damageDie(game, player, type, dice) {
+  const { total } = rollDice(dice);
+  if (total > 0) {
+    queueDamage(game, { playerId: player.id, type, amount: total, remaining: total });
+    addLog(game, `${player.name} must take ${total} ${type} damage.`);
+  } else {
+    addLog(game, `${player.name} rolls 0 — no ${type} damage.`);
+  }
+  return total;
+}
+
+// "If you end your turn here…" tiles. Returns a damage object if one is owed.
+function applyEndOfTurnTileEffects(game, player) {
+  if (!player || player.status !== 'alive') return null;
+  const tile = tileAt(game, player.position);
+  const id = tile?.tileId;
+  if (!id) return null;
+
+  if (END_TURN_DAMAGE[id]) {
+    if (id === 'crypt' && player.items.includes('omen_medallion')) {
+      addLog(game, `${player.name}'s Medallion protects them in the ${tile.tileDef.name}.`);
+      return null;
+    }
+    const type = END_TURN_DAMAGE[id];
+    addLog(game, `${player.name} ended their turn in the ${tile.tileDef.name} and must take 1 point of ${type} damage.`);
+    return { playerId: player.id, type, amount: 1, remaining: 1 };
+  }
+
+  if (ONCE_PER_GAME[id]) {
+    player.usedRooms = player.usedRooms || [];
+    if (!player.usedRooms.includes(id)) {
+      player.usedRooms.push(id);
+      const stat = ONCE_PER_GAME[id];
+      adjustStat(player, stat, 1, game.hauntTriggered);
+      addLog(game, `${player.name} ended their turn in the ${tile.tileDef.name} and gains 1 ${stat}.`);
+    }
+  }
+  return null;
+}
+
+// Would picking this tile up leave other rooms on the floor cut off?
+function removalKeepsFloorConnected(game, floor, key) {
+  const board = game.board[floor];
+  const others = Object.entries(board).filter(([k]) => k !== key);
+  if (!others.length) return true;
+  const anchor = others.find(([, t]) => FLOOR_ANCHORS.includes(t.tileId));
+  if (!anchor) return true;
+  const seen = new Set([anchor[0]]);
+  const stack = [anchor[1]];
+  while (stack.length) {
+    const t = stack.pop();
+    for (const dir of t.placedDoors) {
+      const nb = neighbourCoord(t.x, t.y, dir);
+      const nk = `${nb.x},${nb.y}`;
+      if (nk === key || seen.has(nk)) continue;
+      const nt = board[nk];
+      if (nt && nt.placedDoors.includes(opposite(dir))) { seen.add(nk); stack.push(nt); }
+    }
+  }
+  return seen.size === others.length;
+}
+
+// Every unexplored doorway on targetFloor where this tile could be attached
+function placementOptions(game, tile, targetFloor, excludeKey) {
+  const board = { ...game.board[targetFloor] };
+  if (excludeKey) delete board[excludeKey];
+  const seen = new Set();
+  const opts = [];
+  for (const t of Object.values(board)) {
+    for (const dir of t.placedDoors) {
+      const nb  = neighbourCoord(t.x, t.y, dir);
+      const key = `${nb.x},${nb.y}`;
+      if (board[key] || seen.has(key) || key === excludeKey) continue;
+      for (const rot of [0, 90, 180, 270]) {
+        if (isValidPlacement(tile.tileId, rot, nb.x, nb.y, board)) {
+          seen.add(key);
+          opts.push({ x: nb.x, y: nb.y, rotation: rot, label: `Next to the ${t.tileDef.name} (its ${dir} door)` });
+          break;
+        }
+      }
+    }
+  }
+  return opts;
+}
+
+// Pick a tile up and put it somewhere else — anyone standing in it comes along
+function relocateTile(game, tile, dest) {
+  const oldFloor = tile.floor;
+  const oldKey   = `${tile.x},${tile.y}`;
+  const riders   = game.players.filter(p =>
+    p.position.floor === oldFloor && p.position.x === tile.x && p.position.y === tile.y);
+  delete game.board[oldFloor][oldKey];
+  tile.floor       = dest.floor;
+  tile.x           = dest.x;
+  tile.y           = dest.y;
+  tile.rotation    = dest.rotation;
+  tile.placedDoors = rotateDoors(tile.tileDef.doors, dest.rotation);
+  game.board[dest.floor][`${dest.x},${dest.y}`] = tile;
+  riders.forEach(p => { p.position = { floor: dest.floor, x: dest.x, y: dest.y }; p.barrierSide = null; });
+  return riders;
+}
+
+function elevatorOptions(game, seq) {
+  const tile = game.board[seq.fromFloor]?.[seq.tileKey];
+  if (!tile) return [];
+  const exclude = seq.destFloor === seq.fromFloor ? seq.tileKey : null;
+  return placementOptions(game, tile, seq.destFloor, exclude)
+    .map(o => ({ ...o, floor: seq.destFloor }));
+}
+
+// "What the…?" — choose a different unexplored doorway for the room you're in
+function startRelocateRoom(game, player) {
+  const pos  = player.position;
+  const key  = `${pos.x},${pos.y}`;
+  const tile = game.board[pos.floor]?.[key];
+  if (!tile) return { needsInteraction: false };
+
+  if (['starting', 'stairs'].includes(tile.tileDef.special)) {
+    addLog(game, `The ${tile.tileDef.name} is too solid to move — nothing happens.`);
+    return { needsInteraction: false };
+  }
+  if (!removalKeepsFloorConnected(game, pos.floor, key)) {
+    addLog(game, `Other rooms depend on the ${tile.tileDef.name} — it can't be picked up, so nothing happens.`);
+    return { needsInteraction: false };
+  }
+
+  let options = placementOptions(game, tile, pos.floor, key).map(o => ({ ...o, floor: pos.floor }));
+  if (!options.length) {
+    for (const f of tile.tileDef.floors) {
+      if (f === pos.floor) continue;
+      placementOptions(game, tile, f, null).forEach(o =>
+        options.push({ ...o, floor: f, label: `(${f} floor) ${o.label}` }));
+    }
+  }
+  if (!options.length) {
+    addLog(game, `There is nowhere to move the ${tile.tileDef.name} — it stays put.`);
+    return { needsInteraction: false };
+  }
+  game.pendingSequence = {
+    type: 'relocate_room', step: 'place', playerId: player.id,
+    tileKey: key, fromFloor: pos.floor, tileName: tile.tileDef.name,
+    options, endTurnAfter: true,
+  };
+  return { needsInteraction: true, interaction: { kind: 'sequence' } };
+}
+
+// ── Card helpers ───────────────────────────────────────────────────────────
+function drawCard(game, type) {
+  // type: 'event' | 'item' | 'omen'
+  const deck = game.decks[type];
+  if (!deck.length) return null;
+  const id = deck.shift();
+  const card = CARD_DATA[type+'s'].find(c => c.id === id);
+  return card || null;
+}
+
+function applyOmenOnDraw(game, player, omen) {
+  // Immediate effects on drawing an omen card
+  const name = omen.name;
+  if (name === 'Book')        { adjustStat(player,'knowledge',2,game.hauntTriggered); addLog(game,`${player.name} gains 2 Knowledge from the ${name}.`); }
+  if (name === 'Holy Symbol') { adjustStat(player,'sanity',2,game.hauntTriggered);    addLog(game,`${player.name} gains 2 Sanity from the ${name}.`); }
+  if (name === 'Dog')         { adjustStat(player,'might',1,game.hauntTriggered); adjustStat(player,'sanity',1,game.hauntTriggered); addLog(game,`${player.name} gains 1 Might and 1 Sanity from the ${name}.`); }
+  if (name === 'Girl')        { adjustStat(player,'sanity',1,game.hauntTriggered); adjustStat(player,'knowledge',1,game.hauntTriggered); addLog(game,`${player.name} gains 1 Sanity and 1 Knowledge from the ${name}.`); }
+  if (name === 'Madman')      { adjustStat(player,'might',2,game.hauntTriggered); adjustStat(player,'sanity',-1,game.hauntTriggered); addLog(game,`${player.name} gains 2 Might and loses 1 Sanity from the ${name}.`); }
+  if (name === 'Skull')       { addLog(game,`${player.name} draws the Skull.`); } // passive — no immediate stat change
+  if (name === 'Medallion')   { addLog(game,`${player.name} gains immunity to Pentagram Chamber, Crypt, and Graveyard effects.`); }
+  // Bite: player to right rolls Might 4 attack — flagged as pendingBiteAttack for client to handle
+  if (name === 'Bite') {
+    startNpcAttack(game, player, { name: 'Something in the dark', dice: 4, endTurnAfter: false });
+  }
+}
+
+// ── Haunt roll (always 6 dice; triggers if total < omen count) ─────────────
+// A room with an event / item / omen symbol was just discovered: its card is drawn.
+// Used by normal movement AND by effects that discover rooms (falling through the Collapsed Room).
+function triggerRoomCard(game, player, tile) {
+  if (!tile.tileDef.cardType || tile.cardDrawn) return false;
+  tile.cardDrawn      = true;
+  game.movesRemaining = 0;
+  const cardType = tile.tileDef.cardType;
+  const card     = drawCard(game, cardType);
+  if (!card) return false;
+  const base = { cardType, card, tileName: tile.tileDef.name, x: tile.x, y: tile.y };
+  if (cardType === 'omen') {
+    player.items.push(card.id);                       // keep the omen
+    game.omenCount += 1;
+    game.lastOmenCard = card.name;
+    applyOmenOnDraw(game, player, card);
+    addLog(game, `${player.name} draws the Omen: ${card.name}. Omen count: ${game.omenCount}.`);
+    game.pendingCard = { ...base, needsHauntRoll: true };
+  } else if (cardType === 'item') {
+    player.items.push(card.id);
+    addLog(game, `${player.name} draws the Item: ${card.name}.`);
+    game.pendingCard = base;
+  } else {
+    addLog(game, `${player.name} draws the Event: ${card.name}.`);
+    game.pendingCard = base;
+  }
+  return true;
+}
+
+// Ask a player to pick a trait (Possession: "gain 1 in a trait of your choice", etc.)
+function queueStatChoice(game, player, prompt, stats, effectType, amount) {
+  if (game.pendingChoice) return;
+  game.pendingChoice = {
+    playerId: player.id, prompt,
+    choices: stats.map(st => ({ id: st, label: `${capWord(st)} (now ${player.stats[st].value})` })),
+    branches: Object.fromEntries(stats.map(st => [st, { type: 'auto', effects: [{ type: effectType, stat: st, amount }] }])),
+    cardName: '',
+  };
+  addLog(game, `${player.name} must choose a trait: ${prompt}`);
+}
+
+// Explorers sent to the Patio before it is in the house: someone picks where it attaches
+function startPatioPlacement(game) {
+  const ids = (game.patioQueue || []).filter(id => game.players.find(p => p.id === id)?.status === 'alive');
+  game.patioQueue = [];
+  if (!ids.length) return false;
+  const options = placementOptions(game, { tileId: 'patio' }, 'ground', null).map(o => ({ ...o, floor: 'ground' }));
+  if (!options.length) {
+    addLog(game, 'There is no open doorway to attach the Patio to — nobody moves.');
+    return false;
+  }
+  game.pendingSequence = { type: 'place_new_tile', step: 'place', playerId: ids[0], tileId: 'patio',
+    tileName: 'Patio', riders: ids, options, endTurnAfter: true };
+  return true;
+}
+
+// An unseen attacker (Groundskeeper, Creepy Puppet, the Bite): the player on your right rolls its dice,
+// you defend with Might, higher roll wins and the difference is physical damage.
+function startNpcAttack(game, defender, cfg) {
+  const attacker = playerToRight(game, defender);
+  game.pendingSequence = {
+    type: 'npc_attack', step: 'attacker_roll',
+    playerId: attacker.id, attackerId: attacker.id, defenderId: defender.id,
+    name: cfg.name, dice: cfg.dice || 4, defendStat: 'might', damageType: 'physical',
+    onDamage: cfg.onDamage || [], endTurnAfter: !!cfg.endTurnAfter,
+  };
+  addLog(game, `${cfg.name} attacks ${defender.name}! ${attacker.name} rolls ${cfg.dice || 4} dice for it.`);
+}
+
+const hasDebuff = (p, d) => (p.activeDebuffs || []).includes(d);
+
+// Lights Out ends when you finish a turn with another explorer, in the Furnace Room, or holding the Candle
+function clearLightsOutIfMet(game, player) {
+  if (!player || !hasDebuff(player, 'lights_out')) return;
+  const tile = tileAt(game, player.position);
+  const sameRoom = game.players.some(q => q.id !== player.id && q.status === 'alive' &&
+    q.position.floor === player.position.floor && q.position.x === player.position.x && q.position.y === player.position.y);
+  const why = player.items.includes('candle') ? 'holding the Candle'
+            : tile?.tileId === 'furnace_room'  ? 'in the Furnace Room'
+            : sameRoom                         ? 'in the same room as another explorer' : null;
+  if (why) {
+    player.activeDebuffs = player.activeDebuffs.filter(d => d !== 'lights_out');
+    addLog(game, `The lights come back on for ${player.name} (${why}). They can move normally again.`);
+  }
+}
+
+// ── Choosing a discovered tile's orientation ──────────────────────────────────
+// A newly discovered room must have a door facing the room you came from; every
+// orientation that does is a legal choice (other doors may become false doors).
+function discoveryOptions(def, originSide) {
+  const seen = new Set(), opts = [];
+  for (const rot of [0, 90, 180, 270]) {
+    const doors = rotateDoors(def.doors, rot);
+    if (!doors.includes(originSide)) continue;
+    const key = [...doors].sort().join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    opts.push({ rotation: rot, doors });
+  }
+  return opts;
+}
+function peekDiscoveryTile(game, floor, originSide) {
+  for (const id of game.decks.tiles) {
+    const def = findTileDef(id);
+    if (!def || !def.floors.includes(floor)) continue;
+    const options = discoveryOptions(def, originSide);
+    if (options.length) return { tileId: id, def, options };
+  }
+  return null;
+}
+function placeTileAt(game, tileId, rotation, x, y, floor) {
+  const i = game.decks.tiles.indexOf(tileId);
+  if (i >= 0) game.decks.tiles.splice(i, 1);
+  const def = findTileDef(tileId);
+  const placed = { tileId, tileDef: def, rotation, placedDoors: rotateDoors(def.doors, rotation),
+    x, y, floor, cardDrawn: false, droppedItems: [] };
+  game.board[floor][`${x},${y}`] = placed;
+  return placed;
+}
+
+// ── Mystic Slide ─────────────────────────────────────────────────────────────
+function startSlideRoll(game, target, endsTurn) {
+  game.slideEndsTurn = endsTurn;
+  game.pendingEventRoll = {
+    type: 'single', playerId: target.id, stat: 'might', dice: target.stats.might.value, endsTurn,
+    thresholds: [
+      { min: 5, max: 99, effects: [{ type: 'slide_control' }] },
+      { min: 0, max: 4,  effects: [{ type: 'slide_fall' }] },
+    ],
+    cardName: 'Mystic Slide',
+  };
+}
+// Fall to the basement: draw tiles until a basement room turns up and attach it to the basement
+function dropIntoBasement(game, player) {
+  let dest = { floor: 'basement', x: 7, y: 4 }, placed = null;
+  outer: for (const bt of Object.values(game.board.basement)) {
+    for (const dir of bt.placedDoors) {
+      const nb = neighbourCoord(bt.x, bt.y, dir);
+      if (game.board.basement[`${nb.x},${nb.y}`]) continue;
+      placed = drawAndPlaceTile(game, nb.x, nb.y, 'basement');
+      if (placed) { dest = { floor: 'basement', x: nb.x, y: nb.y }; break outer; }
+    }
+  }
+  player.position = dest; player.barrierSide = null;
+  addLog(game, placed ? `${player.name} slides down into the ${placed.tileDef.name}!`
+                      : `${player.name} slides down to the Basement Landing (no basement rooms are left to discover).`);
+  return placed;
+}
+function startChooseRoom(game, player) {
+  const below = { upper: ['ground', 'basement'], ground: ['basement'], basement: [] }[player.position.floor] || [];
+  const options = [];
+  for (const f of below) {
+    Object.values(game.board[f]).filter(t => t.tileId !== 'coal_chute')
+      .sort((a, b) => a.tileDef.name.localeCompare(b.tileDef.name))
+      .forEach(t => options.push({ floor: f, x: t.x, y: t.y, label: `${capWord(f)} floor — ${t.tileDef.name}` }));
+  }
+  if (!options.length) return false;
+  game.pendingSequence = { type: 'choose_room', step: 'place', playerId: player.id, tileName: 'Mystic Slide',
+    options, endTurnAfter: !!game.slideEndsTurn };
+  addLog(game, `${player.name} controls the Mystic Slide and may drop into any explored room below.`);
+  return true;
+}
+
+// ── Token cards ──────────────────────────────────────────────────────────────
+const ALL_FLOORS = ['ground', 'upper', 'basement'];
+const LINK_NAMES = { secret_passage: 'Secret Passage', secret_stairs: 'Secret Stairs' };
+
+// Tokens you can use once per turn from the room they sit in
+const TOKEN_ACTIONS = {
+  safe: { title: 'Locked Safe', stat: 'knowledge', thresholds: [
+    { min: 5, max: 99, effects: [{ type: 'draw_item', count: 2 }, { type: 'remove_token', token: 'safe' }] },
+    { min: 2, max: 4,  effects: [{ type: 'damage', damageType: 'physical', damage_dice: 1 }] },
+    { min: 0, max: 1,  effects: [{ type: 'damage', damageType: 'physical', damage_dice: 2 }] } ] },
+  closet: { title: 'Closet Door', dice: 2, thresholds: [
+    { min: 4, max: 99, effects: [{ type: 'draw_item' }] },
+    { min: 2, max: 3,  effects: [{ type: 'draw_event' }] },
+    { min: 0, max: 1,  effects: [{ type: 'draw_event' }, { type: 'remove_token', token: 'closet' }] } ] },
+  skeletons: { title: 'Skeletons', stat: 'sanity', thresholds: [
+    { min: 5, max: 99, effects: [{ type: 'draw_item' }, { type: 'remove_token', token: 'skeletons' }] },
+    { min: 0, max: 4,  effects: [{ type: 'damage', damageType: 'mental', damage_dice: 1 }] } ] },
+};
+
+// Find the real tile object by id (tokens and links follow the tile, even if it is moved)
+function findTileObj(game, tileId) {
+  for (const f of ALL_FLOORS) for (const t of Object.values(game.board[f])) if (t.tileId === tileId) return t;
+  return null;
+}
+
+// Pick the room that gets the second Secret Passage / Secret Stairs token
+function startLinkPlacement(game, player, kind, floors, fromTileId) {
+  const options = [];
+  for (const f of floors) {
+    Object.values(game.board[f]).filter(t => t.tileId !== fromTileId && t.tileId !== 'coal_chute')
+      .sort((a, b) => a.tileDef.name.localeCompare(b.tileDef.name))
+      .forEach(t => options.push({ tileId: t.tileId, floor: f, label: `${capWord(f)} floor — ${t.tileDef.name}` }));
+  }
+  if (!options.length) {
+    addLog(game, `There is no room to put the second ${LINK_NAMES[kind]} token, so it leads nowhere.`);
+    return false;
+  }
+  game.pendingSequence = { type: 'link_place', step: 'place', playerId: player.id, kind, fromTileId,
+    options, destTileId: null, destName: null, endTurnAfter: true };
+  return true;
+}
+
+// Secret Passage: roll 3 dice; the result limits which floor the second token can go on
+function startPassageRoll(game, player, fromTileId) {
+  game.linkFromTileId = fromTileId;
+  const band = (min, max, floors) => ({ min, max, effects: [{ type: 'link_place', kind: 'secret_passage', floors }] });
+  game.pendingEventRoll = { type: 'single', playerId: player.id, stat: null, dice: 3, endsTurn: true, cardName: 'Secret Passage',
+    thresholds: [band(6, 99, ALL_FLOORS), band(4, 5, ['upper']), band(2, 3, ['ground']), band(0, 1, ['basement'])] };
+}
+
+function performHauntRoll(game, triggeringPlayer) {
+  const { rolls, total } = rollDice(6);
+  const haunted = total < game.omenCount;
+  addLog(game, `☠ Haunt roll: ${total} (${rolls.join(', ')}) vs ${game.omenCount} omens — ${haunted ? 'HAUNT BEGINS' : 'no haunt yet'}.`);
+  recordRoll(game, 'Haunt Roll', [{ playerId: triggeringPlayer.id, name: triggeringPlayer.name, label: '6 dice', rolls, total,
+    outcome: haunted ? `${total} is less than the ${game.omenCount} omens drawn — THE HAUNT BEGINS!` : `${total} is not less than the ${game.omenCount} omens drawn — no haunt yet.` }], true);
+  if (!haunted) return { haunted: false };
+
+  game.hauntTriggered = true;
+  game.phase          = 'haunt';
+
+  // Look up scenario from haunt table
+  const omenCard = game.lastOmenCard;
+  const roomTile = game.board[triggeringPlayer.position.floor]?.[`${triggeringPlayer.position.x},${triggeringPlayer.position.y}`];
+  const roomName  = (roomTile?.tileDef?.name || '').replace(/[\u2018\u2019]/g, "'");
+  const scenarioNum = HAUNT_DATA.lookupTable?.[roomName]?.[omenCard] || 1;
+  const scenario    = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
+
+  game.hauntScenario = scenarioNum;
+
+  // Determine traitor
+  const traitor = determineTraitor(game, triggeringPlayer, scenario.traitorDefinition);
+  if (traitor) traitor.isTraitor = true;
+
+  addLog(game, `🩸 Haunt #${scenarioNum}: "${scenario.title}" — ${traitor ? traitor.name + ' is the traitor' : 'no single traitor'}.`);
+
+  // Store secrets server-side for reconnect
+  game.secrets = {};
+  if (traitor) {
+    game.secrets[traitor.id] = { role:'traitor', scenarioNum, scenarioTitle: scenario.title, winCondition: scenario.traitor.winCondition, instructions: 'Read your Traitor\'s Tome for full instructions.' };
+  }
+  const heroSecret = { role:'hero', scenarioNum, scenarioTitle: scenario.title, winCondition: scenario.heroes.winCondition, instructions: 'Read Secrets of Survival for full instructions.' };
+  game.players.filter(p => !p.isTraitor).forEach(p => { game.secrets[p.id] = heroSecret; });
+
+  broadcastState(game);
+
+  // Send targeted secrets
+  if (traitor) {
+    const s = io.sockets.sockets.get(traitor.socketId);
+    if (s) s.emit('game:secret', game.secrets[traitor.id]);
+  }
+  game.players.filter(p => !p.isTraitor).forEach(p => {
+    const s = io.sockets.sockets.get(p.socketId);
+    if (s) s.emit('game:secret', heroSecret);
+  });
+
+  return { haunted: true, scenarioNum, traitorId: traitor?.id };
+}
+
+function determineTraitor(game, revealer, definition) {
+  const alive = game.players.filter(p => p.status === 'alive');
+  const others = alive.filter(p => p.id !== revealer.id);
+  const d = definition.toLowerCase();
+
+  if (d.includes('none') || d.includes('hidden')) return null;
+  if (d.includes('haunt revealer')) return revealer;
+  if (d.includes('left of haunt revealer')) {
+    const idx = alive.findIndex(p => p.id === revealer.id);
+    return alive[(idx + alive.length - 1) % alive.length];
+  }
+  if (d.includes('lowest knowledge')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.knowledge.value <= b.stats.knowledge.value ? a : b);
+  }
+  if (d.includes('highest might')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.might.value >= b.stats.might.value ? a : b);
+  }
+  if (d.includes('lowest sanity')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.sanity.value <= b.stats.sanity.value ? a : b);
+  }
+  if (d.includes('highest sanity')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.sanity.value >= b.stats.sanity.value ? a : b);
+  }
+  if (d.includes('lowest speed')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.speed.value <= b.stats.speed.value ? a : b);
+  }
+  if (d.includes('highest speed')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.speed.value >= b.stats.speed.value ? a : b);
+  }
+  if (d.includes('highest knowledge')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.knowledge.value >= b.stats.knowledge.value ? a : b);
+  }
+  if (d.includes('lowest might')) {
+    const pool = d.includes('except') ? others : alive;
+    return pool.reduce((a,b) => a.stats.might.value <= b.stats.might.value ? a : b);
+  }
+  // Named character checks
+  const charMap = {
+    'father rhinehardt': 'father_rhinehardt',
+    'vivian lopez': 'vivian_lopez',
+    'brandon jaspers': 'brandon_jaspers',
+    'zoe ingstrom': 'zoe_ingstrom',
+    'missy dubourde': 'missy_dubourde',
+    'madame zostra': 'madame_zostra',
+    'heather granville': 'heather_granville',
+  };
+  for (const [name, id] of Object.entries(charMap)) {
+    if (d.includes(name)) {
+      const found = alive.find(p => p.character === id);
+      if (found) return found;
+    }
+  }
+  // Fallback
+  return revealer;
+}
+
+// ── Game / turn helpers ────────────────────────────────────────────────────
+function addLog(game, msg) {
+  game.log.push({ msg, ts: Date.now() });
+  if (game.log.length > 100) game.log.shift();
+  if (game._cap) game._cap.push(msg);   // lets us collect "what just happened" for roll pop-ups
+}
+
+const capWord = (w) => (w || '').charAt(0).toUpperCase() + (w || '').slice(1);
+
+function cardName(id) {
+  return (CARD_DATA.items.find(c => c.id === id) || CARD_DATA.omens.find(c => c.id === id) || {}).name || id;
+}
+
+// Run something and return the log lines it produced
+function captureLog(game, fn) {
+  game._cap = [];
+  let out;
+  try { fn(); } finally { out = game._cap; delete game._cap; }
+  return out;
+}
+
+// Every roll that matters ends up here so clients can show a result pop-up.
+// entries: [{ playerId, name, label, rolls, total, outcome }]
+function recordRoll(game, title, entries, showAll = false) {
+  game.rollSeq = (game.rollSeq || 0) + 1;
+  game.rollResult = { id: game.rollSeq, title, entries, showAll };
+}
+
+// Details of every item/omen currently held, so clients can describe cards
+// that were handed out by effects instead of drawn from a room
+function heldCardDefs(game) {
+  const defs = {};
+  for (const p of game.players) {
+    for (const id of p.items) {
+      if (defs[id]) continue;
+      const c = CARD_DATA.items.find(x => x.id === id) || CARD_DATA.omens.find(x => x.id === id);
+      if (c) defs[id] = { id: c.id, name: c.name, type: c.type, flavorText: c.flavorText, rules: c.rules };
+    }
+  }
+  return defs;
+}
+function touchGame(game) { game.lastActivity = Date.now(); }
+
+function advanceTurn(game) {
+  const alive = game.players.filter(p => p.status === 'alive');
+  if (!alive.length) return;
+  const idx  = alive.findIndex(p => p.id === game.activePlayerId);
+  const next  = alive[(idx+1) % alive.length];
+
+  // Tile rules that fire when a turn ends, and damage still owed (never silently dropped)
+  const outgoing  = game.players.find(p => p.id === game.activePlayerId);
+  clearLightsOutIfMet(game, outgoing);
+  const endDamage = applyEndOfTurnTileEffects(game, outgoing);
+  const owed = [game.pendingDamage, ...(game.damageQueue || [])].filter(Boolean);
+  if (endDamage) owed.push(endDamage);
+
+  game.activePlayerId     = next.id;
+  game.movesRemaining     = null;
+  game.pendingCard        = null;
+  game.pendingDamage      = null;
+  game.pendingBiteAttack  = null;
+  game.pendingEventRoll   = null;
+  game.pendingChoice      = null;
+  game.pendingItemDiscard = null;
+  game.pendingSequence    = null;
+  game.pendingDamage      = owed.shift() || null;
+  game.damageQueue        = owed;
+  game.barrierAttempted   = false;
+  game.exitRollDone       = null;
+  game.elevatorUsed       = false;
+  game.movedThisTurn      = false;
+  game.vaultAttempted     = false;
+  game.slideAttempted     = false;
+  game.rotationChoice     = null;
+  game.tokenUsed          = [];
+  game.turnNumber        += 1;
+  addLog(game, `It is now ${next.name}'s turn.`);
+}
+
+function publicState(game) {
+  return {
+    phase: game.phase,
+    activePlayerId: game.activePlayerId,
+    turnNumber: game.turnNumber,
+    movesRemaining: game.movesRemaining,
+    pendingSequence:    game.pendingSequence,
+    rollResult:         game.rollResult || null,
+    vaultAttempted:     !!game.vaultAttempted,
+    slideAttempted:     !!game.slideAttempted,
+    links:              game.links || {},
+    tokenUsed:          game.tokenUsed || [],
+    cardDefs:           heldCardDefs(game),
+    pendingCard:        game.pendingCard,
+    pendingDamage:      game.pendingDamage,
+    pendingBiteAttack:  game.pendingBiteAttack,
+    pendingEventRoll:   game.pendingEventRoll
+      ? { type: game.pendingEventRoll.type, playerId: game.pendingEventRoll.playerId,
+          stat: game.pendingEventRoll.stat,
+          dice: game.pendingEventRoll.dice, pending: game.pendingEventRoll.pending,
+          results: game.pendingEventRoll.results, cardName: game.pendingEventRoll.cardName,
+          pendingNames: (game.pendingEventRoll.pending || []).map(id => {
+            const q = game.players.find(x => x.id === id);
+            return q ? { id, name: q.name, connected: q.connected } : null;
+          }).filter(Boolean) }
+      : null,
+    pendingChoice:      game.pendingChoice
+      ? { playerId: game.pendingChoice.playerId, prompt: game.pendingChoice.prompt,
+          choices: game.pendingChoice.choices }
+      : null,
+    pendingItemDiscard: game.pendingItemDiscard
+      ? { playerId: game.pendingItemDiscard.playerId }
+      : null,
+    hauntTriggered: game.hauntTriggered,
+    hauntScenario:  game.hauntScenario,
+    omenCount:      game.omenCount,
+    board:          game.board,
+    players: game.players.map(p => ({
+      id: p.id, name: p.name, character: p.character, color: p.color,
+      connected: p.connected, position: p.position, stats: p.stats,
+      items: p.items, status: p.status, isHost: p.isHost,
+      activeDebuffs: p.activeDebuffs || [],
+      isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
+    })),
+    monsters: game.monsters,
+    log: game.log.slice(-30),
+    tileStackRemaining: game.decks?.tiles?.length ?? 0,
+  };
+}
+
+function broadcastState(game) { io.to(game.code).emit('game:state', publicState(game)); }
+
+function lobbyStateFor(game) {
+  return {
+    code: game.code, phase: game.phase,
+    players: game.players.map(p => ({id:p.id,name:p.name,character:p.character,color:p.color,connected:p.connected,isHost:p.isHost})),
+    minPlayers: game.minPlayers, maxPlayers: game.maxPlayers,
+    canStart: game.players.length >= game.minPlayers && game.players.every(p => p.character),
+  };
+}
+
+function getPlayerByToken(token) {
+  for (const game of Object.values(games)) {
+    const p = game.players.find(p => p.token === token);
+    if (p) return { game, player: p };
+  }
+  return null;
+}
+
+// ── Initial game state ─────────────────────────────────────────────────────
+function buildInitialGameState(lobbyPlayers) {
+  // Single shuffled draw pile of all non-starting tiles
+  const drawPileIds = shuffle(TILE_DATA.drawPile.map(t => t.id));
+
+  // Shuffle card decks
+  const eventDeck = shuffle(CARD_DATA.events.map(c => c.id));
+  const itemDeck  = shuffle(CARD_DATA.items.map(c => c.id));
+  const omenDeck  = shuffle(CARD_DATA.omens.map(c => c.id));
+
+  // Place starting tiles
+  const board = { ground: {}, upper: {}, basement: {} };
+  const startPositions = {
+    entrance_hall:    { floor:'ground',   x:4, y:4 },
+    foyer:            { floor:'ground',   x:4, y:3 },
+    grand_staircase:  { floor:'ground',   x:4, y:2 },
+    upper_landing:    { floor:'upper',    x:4, y:2 },
+    basement_landing: { floor:'basement', x:7, y:4 },
+  };
+  for (const st of TILE_DATA.starting) {
+    const pos = st.startPosition || startPositions[st.id];
+    if (!pos) continue;
+    board[pos.floor][`${pos.x},${pos.y}`] = {
+      tileId: st.id, tileDef: st, rotation: 0,
+      placedDoors: st.doors, x: pos.x, y: pos.y, floor: pos.floor,
+      cardDrawn: false, droppedItems: [],
+    };
+  }
+
+  const players = lobbyPlayers.map(p => {
+    const charDef = CHARACTERS[p.character];
+    const stats = {};
+    for (const stat of ['speed','might','sanity','knowledge']) {
+      const idx = charDef.startIdx[stat];
+      stats[stat] = { index: idx, value: charDef.statTracks[stat][idx], track: charDef.statTracks[stat] };
+    }
+    return {
+      id: p.id, socketId: p.socketId, token: p.token,
+      name: p.name, character: p.character, color: p.color,
+      isHost: p.isHost, connected: p.connected,
+      position: { floor:'ground', x:4, y:4 },
+      stats, items: [], status: 'alive', isTraitor: false,
+    };
+  });
+
+  return {
+    phase: 'exploration',
+    activePlayerId: players[0].id,
+    turnNumber: 1,
+    movesRemaining: null,
+    pendingCard:        null,
+    pendingDamage:      null,
+    pendingBiteAttack:  null,
+    pendingEventRoll:   null,
+    pendingChoice:      null,
+    pendingItemDiscard: null,
+    pendingSequence:    null,
+    patioQueue:         [],
+    damageQueue:        [],
+    barrierAttempted:   false,
+    exitRollDone:       null,
+    elevatorUsed:       false,
+    movedThisTurn:      false,
+    vaultAttempted:     false,
+    slideAttempted:     false,
+    rotationChoice:     null,
+    links:              {},
+    tokenUsed:          [],
+    rollSeq:            0,
+    rollResult:         null,
+    hauntTriggered: false,
+    hauntScenario: null,
+    omenCount: 0,
+    lastOmenCard: null,
+    board,
+    players,
+    monsters: [],
+    secrets: {},
+    decks: { tiles: drawPileIds, event: eventDeck, item: itemDeck, omen: omenDeck },
+    log: [{ msg: 'The game has begun. Good luck — you\'ll need it.', ts: Date.now() }],
+    lastActivity: Date.now(),
+  };
+}
+
+// ── Persistence ─────────────────────────────────────────────────────────────
+function ensureSaveDir() { if (!fs.existsSync(SAVE_DIR)) fs.mkdirSync(SAVE_DIR, {recursive:true}); }
+function saveGame(game) {
+  ensureSaveDir();
+  try { fs.writeFileSync(path.join(SAVE_DIR,`${game.code}.json`), JSON.stringify(game,null,2)); }
+  catch(e) { console.error(`[save] failed:`, e.message); }
+}
+function loadSavedGames() {
+  ensureSaveDir();
+  for (const file of fs.readdirSync(SAVE_DIR).filter(f => f.endsWith('.json'))) {
+    try {
+      const game = JSON.parse(fs.readFileSync(path.join(SAVE_DIR,file),'utf8'));
+      games[game.code] = game;
+      console.log(`[save] restored ${game.code}`);
+    } catch(e) { console.error(`[save] failed to load ${file}:`, e.message); }
+  }
+}
+function deleteSave(code) {
+  const file = path.join(SAVE_DIR,`${code}.json`);
+  if (fs.existsSync(file)) fs.unlinkSync(file);
+}
+
+// ── Idle cleanup ─────────────────────────────────────────────────────────────
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, game] of Object.entries(games)) {
+    if (now - (game.lastActivity||0) > IDLE_TIMEOUT_MS) {
+      console.log(`[cleanup] removing idle game ${code}`);
+      io.to(code).emit('game:expired', { message: 'This game expired due to inactivity.' });
+      deleteSave(code);
+      delete games[code];
+    }
+  }
+}, IDLE_CHECK_MS);
+
+// ══════════════════════════════════════════════════════════════════════════
+// EVENT EFFECT ENGINE
+// ══════════════════════════════════════════════════════════════════════════
+
+function playerToRight(game, player) {
+  const alive = game.players.filter(p => p.status === 'alive');
+  const idx   = alive.findIndex(p => p.id === player.id);
+  return alive[(idx - 1 + alive.length) % alive.length];   // turns go left, so your right is the player before you
+}
+
+function nearestPlayer(game, player) {
+  const others = game.players.filter(p => p.id !== player.id && p.status === 'alive');
+  if (!others.length) return null;
+  // Simple: pick the one with fewest total tile steps (Manhattan on same floor, +2 for different floor)
+  return others.reduce((best, p) => {
+    const dist = Math.abs(p.position.x - player.position.x) +
+                 Math.abs(p.position.y - player.position.y) +
+                 (p.position.floor !== player.position.floor ? 2 : 0);
+    const bestDist = Math.abs(best.position.x - player.position.x) +
+                     Math.abs(best.position.y - player.position.y) +
+                     (best.position.floor !== player.position.floor ? 2 : 0);
+    return dist < bestDist ? p : best;
+  });
+}
+
+function applyStatEffect(game, player, effect) {
+  // "Gain 1 in a trait of your choice" → ask the player
+  if (effect.type === 'stat_gain' && effect.stat === 'choice') {
+    queueStatChoice(game, player, effect.prompt || 'Gain 1 in a trait of your choice',
+      Object.keys(player.stats), 'stat_gain', effect.amount || 1);
+    return;
+  }
+  // Safety net: a stat name the engine doesn't recognise (e.g. "choice") must
+  // never throw, or the socket handler dies and the table hangs on "Waiting…"
+  if (effect.stat && !player.stats[effect.stat] &&
+      ['stat_gain','stat_loss','stat_drop_to_lowest'].includes(effect.type)) {
+    addLog(game, `[${effect.type}] needs a manual choice of stat (${effect.stat}) — apply it by hand.`);
+    return;
+  }
+  if (effect.type === 'stat_gain') {
+    adjustStat(player, effect.stat, effect.amount, game.hauntTriggered);
+    addLog(game, `${player.name} gains ${effect.amount} ${effect.stat}.`);
+  } else if (effect.type === 'stat_loss') {
+    adjustStat(player, effect.stat, -effect.amount, game.hauntTriggered);
+    addLog(game, `${player.name} loses ${effect.amount} ${effect.stat}.`);
+    checkDeath(game, player);
+  } else if (effect.type === 'damage') {
+    const dmgAmt = effect.damage_dice
+      ? rollDice(effect.damage_dice).total
+      : (effect.amount || 1);
+    if (dmgAmt > 0) {
+      game.pendingDamage = {
+        playerId: player.id,
+        type: effect.damageType || 'any',
+        amount: dmgAmt,
+        remaining: dmgAmt,
+      };
+      addLog(game, `${player.name} must take ${dmgAmt} ${effect.damageType || ''} damage.`);
+    }
+  } else if (effect.type === 'draw_item') {
+    const count = effect.count || 1;
+    for (let i = 0; i < count; i++) {
+      const itemId = game.decks.item.shift();
+      if (itemId) {
+        player.items.push(itemId);
+        addLog(game, `${player.name} draws the item: ${cardName(itemId)}.`);
+      }
+    }
+    // Drawing a card for any reason stops your movement for the turn (rulebook p.6)
+    if (game.activePlayerId === player.id && game.movesRemaining !== null) game.movesRemaining = 0;
+  } else if (effect.type === 'draw_event') {
+    const card = drawCard(game, 'event');
+    if (card) {
+      const here = tileAt(game, player.position);
+      addLog(game, `${player.name} draws the Event: ${card.name}.`);
+      game.pendingCard = { cardType: 'event', card, tileName: here?.tileDef?.name || '', x: player.position.x, y: player.position.y };
+      if (game.activePlayerId === player.id) game.movesRemaining = 0;
+    }
+  } else if (effect.type === 'remove_token') {
+    const here = tileAt(game, player.position);
+    if (here?.tokens) {
+      here.tokens = here.tokens.filter(t => t !== effect.token);
+      addLog(game, `The ${effect.token} token is removed from the ${here.tileDef.name}.`);
+    }
+  } else if (effect.type === 'link_place') {
+    startLinkPlacement(game, player, effect.kind, effect.floors, game.linkFromTileId);
+  } else if (effect.type === 'stat_drop_to_lowest') {
+    const s = player.stats[effect.stat];
+    if (s.index > 1) {
+      adjustStat(player, effect.stat, -(s.index - 1), game.hauntTriggered);
+      addLog(game, `${player.name}'s ${effect.stat} drops to its lowest value.`);
+    } else {
+      // Already at its lowest: a different trait takes the hit instead
+      const others = Object.keys(player.stats).filter(st => st !== effect.stat && player.stats[st].index > 1);
+      addLog(game, `${player.name}'s ${effect.stat} is already at its lowest value.`);
+      if (others.length === 1) {
+        adjustStat(player, others[0], -(player.stats[others[0]].index - 1), game.hauntTriggered);
+        addLog(game, `${player.name}'s ${others[0]} drops to its lowest value instead.`);
+      } else if (others.length > 1) {
+        queueStatChoice(game, player, 'pick a different trait to drop to its lowest value', others, 'stat_drop_to_lowest', 0);
+      }
+    }
+  } else if (effect.type === 'persistent_debuff') {
+    if (!player.activeDebuffs) player.activeDebuffs = [];
+    if (!player.activeDebuffs.includes(effect.debuff)) {
+      player.activeDebuffs.push(effect.debuff);
+      addLog(game, `${player.name} is affected by ${effect.debuff}.`);
+    }
+  } else if (effect.type === 'teleport') {
+    const dest = effect.dest;
+    if (dest === 'entrance_hall') {
+      player.position = { floor:'ground', x:4, y:4 };
+      addLog(game, `${player.name} is teleported to the Entrance Hall.`);
+    } else if (dest === 'upper_landing') {
+      player.position = { floor:'upper', x:4, y:2 };
+      addLog(game, `${player.name} is teleported to the Upper Landing.`);
+    } else if (dest === 'patio') {
+      const patio = findPlacedTile(game, 'patio');
+      if (patio) {
+        player.position    = { floor: patio.floor, x: patio.x, y: patio.y };
+        player.barrierSide = null;
+        addLog(game, `${player.name} jumps to the Patio.`);
+      } else {
+        // Not in the house yet: it gets searched out and placed once everyone has rolled
+        (game.patioQueue = game.patioQueue || []).push(player.id);
+        addLog(game, `${player.name} is drawn toward the Patio…`);
+      }
+    }
+  } else if (effect.type === 'slide_control') {
+    if (!startChooseRoom(game, player)) addLog(game, 'There is no explored room below the Slide to drop into.');
+  } else if (effect.type === 'slide_fall') {
+    const placed = dropIntoBasement(game, player);
+    damageDie(game, player, 'physical', 1);
+    if (placed) {
+      if (placed.tileDef.special === 'vault') { placed.vaultOpened = false; placed.vaultEmpty = false; }
+      // Only the active explorer draws a card for the new room (rulebook: "if it isn't your turn, don't")
+      if (player.id === game.activePlayerId) triggerRoomCard(game, player, placed); else placed.cardDrawn = true;
+    }
+  } else if (effect.type === 'npc_attack') {
+    startNpcAttack(game, player, { name: effect.name || 'An attacker', dice: effect.attackValue || 4,
+      onDamage: effect.on_damage, endTurnAfter: true });
+  } else if (effect.type === 'random_discard_item') {
+    if (player.items.length > 0) {
+      const idx = Math.floor(Math.random() * player.items.length);
+      const discarded = player.items.splice(idx, 1)[0];
+      const pos2 = Math.floor(Math.random() * (game.decks.item.length + 1));
+      game.decks.item.splice(pos2, 0, discarded);
+      addLog(game, `Whoops! ${player.name} loses the ${cardName(discarded)}.`);
+    } else {
+      addLog(game, `${player.name} has no items to discard.`);
+    }
+  }
+}
+
+function findPlacedTile(game, tileId) {
+  for (const [floor, board] of Object.entries(game.board)) {
+    for (const tile of Object.values(board)) {
+      if (tile.tileId === tileId) return { ...tile, floor };
+    }
+  }
+  return null;
+}
+
+function applyThresholdEffects(game, player, thresholds, total, cardName) {
+  const match = thresholds.find(t => total >= t.min && total <= t.max);
+  if (!match) return;
+  for (const eff of (match.effects || [])) {
+    applyStatEffect(game, player, eff);
+  }
+}
+
+// Returns { needsInteraction: bool, interaction: obj }
+function executeEventEffect(game, player, effects, card) {
+  const cardName = typeof card === 'string' ? card : card?.name || '';
+  const type = effects.type;
+
+  // ── auto: execute immediately, no input needed ────────────────────────
+  if (type === 'mystic_slide') {
+    let target = player;
+    if (player.position.floor === 'basement') {
+      // In the basement: it affects the next explorer to your left who isn't
+      const alive = game.players.filter(p => p.status === 'alive');
+      const idx = alive.findIndex(p => p.id === player.id);
+      target = null;
+      for (let i = 1; i < alive.length; i++) {
+        const cand = alive[(idx + i) % alive.length];
+        if (cand.position.floor !== 'basement') { target = cand; break; }
+      }
+      if (!target) {
+        addLog(game, 'Everyone is in the basement — the Mystic Slide card is discarded.');
+        return { needsInteraction: false };
+      }
+    }
+    const tile = tileAt(game, target.position);
+    if (tile) { tile.tokens = tile.tokens || []; if (!tile.tokens.includes('slide')) tile.tokens.push('slide'); }
+    addLog(game, `A Mystic Slide appears in the ${tile?.tileDef?.name || 'room'}${target.id !== player.id ? ` and affects ${target.name}` : ''}.`);
+    startSlideRoll(game, target, true);
+    return { needsInteraction: true, interaction: { kind: 'roll', stat: 'might', dice: target.stats.might.value, prompt: 'Roll Might' } };
+  }
+
+  if (type === 'auto' && (effects.effects || []).some(e => e.type === 'relocate_current_room')) {
+    return startRelocateRoom(game, player);
+  }
+
+  if (type === 'auto') {
+    for (const eff of (effects.effects || [])) {
+      applyStatEffect(game, player, eff);
+    }
+    return { needsInteraction: false };
+  }
+
+  // ── stat_roll: roll stat dice vs thresholds ───────────────────────────
+  if (type === 'stat_roll' || type === 'dice_roll') {
+    const stat  = effects.roll?.stat;
+    const dice  = effects.roll?.dice || (stat ? player.stats[stat].value : 2);
+    game.pendingEventRoll = {
+      type: 'single',
+      playerId: player.id,
+      stat: stat || null,
+      dice,
+      thresholds: effects.roll?.thresholds || effects.thresholds || [],
+      cardName,
+    };
+    return {
+      needsInteraction: true,
+      interaction: { kind: 'roll', stat, dice, prompt: stat ? `Roll ${stat}` : `Roll ${dice} dice` }
+    };
+  }
+
+  // ── affect_all: simultaneous group roll ───────────────────────────────
+  if (type === 'affect_all') {
+    const filter = effects.filter;
+    let targets = game.players.filter(p => p.status === 'alive');
+
+    if (filter === 'in_basement') {
+      targets = targets.filter(p => p.position.floor === 'basement');
+    } else if (filter && typeof filter === 'object') {
+      // Named rooms, plus any room with an outside-facing window
+      targets = targets.filter(p => {
+        const tile = tileAt(game, p.position);
+        return !!tile && ((filter.roomIds || []).includes(tile.tileId) || (filter.windows && tile.tileDef.hasWindows));
+      });
+    } else if (filter === 'outdoor_or_window') {
+      targets = targets.filter(p => {
+        const tile = game.board[p.position.floor]?.[`${p.position.x},${p.position.y}`];
+        return tile?.tileDef?.isOutdoor || tile?.tileDef?.hasWindows;
+      });
+    }
+
+    if (!targets.length) {
+      addLog(game, `No players affected by ${cardName}.`);
+      return { needsInteraction: false };
+    }
+
+    const stat = effects.roll?.stat;
+    game.pendingEventRoll = {
+      type:       'group',
+      pending:    targets.map(p => p.id),
+      results:    {},
+      stat,
+      thresholds: effects.roll?.thresholds || [],
+      cardName,
+    };
+    return {
+      needsInteraction: true,
+      interaction: { kind: 'group_roll', stat, targets: targets.map(p => p.id),
+        prompt: `All affected players: roll ${stat}` }
+    };
+  }
+
+  // ── player_choice: present options to player ──────────────────────────
+  if (type === 'player_choice') {
+    const choices = effects.choices || [];
+    // Build branches — for stat choices, each branch is a stat_roll
+    const branches = {};
+    if (typeof choices[0] === 'string') {
+      // Trait choices (possession, spider) — each choice triggers a roll on that stat
+      choices.forEach(stat => {
+        // Replace the "chosen" placeholder with the stat the player actually picked
+        const thresholds = JSON.parse(
+          JSON.stringify(effects.roll?.thresholds || []).replace(/"chosen"/g, `"${stat}"`)
+        );
+        branches[stat] = {
+          type: 'stat_roll',
+          roll: { stat, thresholds }
+        };
+      });
+    } else {
+      // Named option choices (it_is_meant_to_be)
+      choices.forEach(c => { branches[c.id] = c; });
+    }
+    game.pendingChoice = {
+      playerId: player.id,
+      prompt:   effects.prompt,
+      choices:  typeof choices[0] === 'string'
+        ? choices.map(c => ({ id: c, label: c.charAt(0).toUpperCase()+c.slice(1) }))
+        : choices,
+      branches,
+      cardName,
+    };
+    return {
+      needsInteraction: true,
+      interaction: { kind: 'choice', prompt: effects.prompt, choices: game.pendingChoice.choices }
+    };
+  }
+
+  // ── conditional ───────────────────────────────────────────────────────
+  if (type === 'conditional') {
+    const cond = effects.condition || {};
+
+    // discard_item_player_choice
+    if (effects.effects?.[0]?.type === 'discard_item_player_choice') {
+      // Find target (active player or next left with items)
+      let target = player;
+      if (!player.items.length) {
+        const alive = game.players.filter(p => p.status === 'alive');
+        const idx   = alive.findIndex(p => p.id === player.id);
+        for (let i = 1; i < alive.length; i++) {
+          const cand = alive[(idx + i) % alive.length];          // next explorer to your LEFT = next in turn order
+          if (cand.items.length) { target = cand; break; }
+        }
+      }
+      if (!target.items.length) {
+        addLog(game, `No one has items — ${cardName} has no effect.`);
+        return { needsInteraction: false };
+      }
+      game.pendingItemDiscard = {
+        playerId: target.id,
+        followUp: effects.effects[0].then || null,
+      };
+      return {
+        needsInteraction: true,
+        interaction: { kind: 'discard_item', playerId: target.id,
+          items: target.items, prompt: 'Choose an item to discard' }
+      };
+    }
+
+    // disquieting_sounds: roll 6 dice vs omen count
+    if (effects.roll?.compare_to === 'omen_count') {
+      const { rolls, total } = rollDice(6);
+      addLog(game, `${player.name} rolls ${total} vs omen count ${game.omenCount}.`);
+      const branch = total >= game.omenCount ? effects.if_gte : effects.if_lt;
+      const lines = captureLog(game, () => { for (const eff of (branch || [])) applyStatEffect(game, player, eff); });
+      recordRoll(game, cardName, [{ playerId: player.id, name: player.name, label: '6 dice vs the omen count',
+        rolls, total, outcome: `${total} vs ${game.omenCount} omens. ${lines.join(' ')}`.trim() }]);
+      return { needsInteraction: false };
+    }
+
+    // jonah_s_turn: puzzle box check
+    if (cond.any_player_has_item === 'puzzle_box') {
+      const holder = game.players.find(p => p.items.includes('puzzle_box'));
+      if (holder) {
+        const idx = holder.items.indexOf('puzzle_box');
+        holder.items.splice(idx, 1);
+        const itemId = game.decks.item.shift();
+        if (itemId) holder.items.push(itemId);
+        adjustStat(player, 'sanity', 1, game.hauntTriggered);
+        addLog(game, `Jonah's Turn: Puzzle Box discarded, ${holder.name} draws an item, ${player.name} gains 1 Sanity.`);
+      } else {
+        const { total } = rollDice(1);
+        if (total > 0) {
+          game.pendingDamage = { playerId: player.id, type:'mental', amount:total, remaining:total };
+        }
+        addLog(game, `No Puzzle Box found — ${player.name} takes ${total} mental damage.`);
+      }
+      return { needsInteraction: false };
+    }
+
+    return { needsInteraction: false };
+  }
+
+  // ── place_token: persistent room effect ───────────────────────────────
+  if (type === 'place_token') {
+    const pos = player.position;
+    const key = `${pos.x},${pos.y}`;
+    const tile = game.board[pos.floor]?.[key];
+    if (tile) {
+      tile.tokens = tile.tokens || [];
+      if (!tile.tokens.includes(effects.token)) tile.tokens.push(effects.token);
+    }
+    // Apply any immediate effects
+    for (const eff of (effects.immediate || [])) applyStatEffect(game, player, eff);
+    if (effects.token) addLog(game, `${effects.token} token placed in ${tile?.tileDef?.name || 'this room'}.`);
+    if (tile && effects.token === 'secret_passage') {
+      startPassageRoll(game, player, tile.tileId);
+      return { needsInteraction: true, interaction: { kind: 'roll', stat: null, dice: 3, prompt: 'Roll 3 dice' } };
+    }
+    if (tile && effects.token === 'secret_stairs') {
+      if (startLinkPlacement(game, player, 'secret_stairs', ALL_FLOORS.filter(f => f !== pos.floor), tile.tileId))
+        return { needsInteraction: true, interaction: { kind: 'sequence' } };
+    }
+    return { needsInteraction: false };
+  }
+
+  // ── persistent_debuff (lights_out, grave_dirt at card level) ──────────
+  if (type === 'persistent_debuff') {
+    if (effects.debuff === 'lights_out' && player.items.includes('candle')) {
+      addLog(game, `${player.name}'s Candle keeps the lights on — Lights Out is discarded.`);
+      return { needsInteraction: false };
+    }
+    if (!player.activeDebuffs) player.activeDebuffs = [];
+    if (!player.activeDebuffs.includes(effects.debuff)) {
+      player.activeDebuffs.push(effects.debuff);
+      addLog(game, `${player.name} is afflicted by ${effects.debuff}.`);
+    }
+    return { needsInteraction: false };
+  }
+
+  // ── draw_room ─────────────────────────────────────────────────────────
+  if (type === 'draw_room') {
+    const floor = effects.floor === 'current' ? player.position.floor : (effects.floor || 'ground');
+    // Find an open doorway on that floor to place it
+    const board = game.board[floor];
+    for (const tile of Object.values(board)) {
+      for (const dir of tile.placedDoors) {
+        const nb = neighbourCoord(tile.x, tile.y, dir);
+        if (!board[`${nb.x},${nb.y}`]) {
+          const placed = drawAndPlaceTile(game, nb.x, nb.y, floor);
+          if (placed) {
+            if (effects.moveExplorerToNewRoom) {
+              player.position = { floor, x: nb.x, y: nb.y };
+              addLog(game, `${player.name} is pulled into the new ${placed.tileDef.name}!`);
+            }
+            return { needsInteraction: false };
+          }
+        }
+      }
+    }
+    return { needsInteraction: false };
+  }
+
+  // ── npc_attack: the player on your right rolls for it, you defend ─────
+  if (type === 'npc_attack') {
+    startNpcAttack(game, player, { name: effects.name || cardName, dice: effects.attackValue || 4,
+      onDamage: effects.on_damage, endTurnAfter: true });
+    return { needsInteraction: true, interaction: { kind: 'sequence' } };
+  }
+
+  // ── multi_stat_roll (hanged_men) ──────────────────────────────────────
+  if (type === 'multi_stat_roll') {
+    const stats     = effects.stats || ['speed','might','sanity','knowledge'];
+    const threshold = effects.threshold || 2;
+    let allPassed   = true;
+    const hmEntries = [];
+    for (const stat of stats) {
+      const dcount = player.stats[stat].value;
+      const { rolls, total } = rollDice(dcount);
+      let outcome = `Passed (needs ${threshold}+).`;
+      if (total < threshold) {
+        applyStatEffect(game, player, { type:'stat_loss', stat, amount:1 });
+        allPassed = false;
+        outcome = `Fails (needs ${threshold}+) — loses 1 ${stat}.`;
+        addLog(game, `${player.name} fails ${stat} roll (${total} < ${threshold}) — loses 1.`);
+      }
+      hmEntries.push({ playerId: player.id, name: `${player.name} — ${capWord(stat)}`,
+        label: `${capWord(stat)} (${dcount} dice)`, rolls, total, outcome });
+    }
+    recordRoll(game, cardName, hmEntries);
+    if (allPassed) {
+      addLog(game, `${player.name} passes all rolls — gains 1 in a trait of their choice.`);
+      game.pendingChoice = {
+        playerId: player.id,
+        prompt: 'You passed all rolls! Gain 1 in a trait:',
+        choices: stats.map(s => ({ id: s, label: s.charAt(0).toUpperCase()+s.slice(1) })),
+        branches: Object.fromEntries(stats.map(s => [s, {
+          type: 'auto',
+          effects: [{ type:'stat_gain', stat:s, amount:1 }]
+        }])),
+        cardName,
+      };
+      return {
+        needsInteraction: true,
+        interaction: { kind:'choice', prompt: game.pendingChoice.prompt, choices: game.pendingChoice.choices }
+      };
+    }
+    return { needsInteraction: false };
+  }
+
+  // ── conditional_roll (footsteps, groundskeeper) ───────────────────────
+  if (type === 'conditional_roll') {
+    const roll = effects.roll;
+    const stat = roll?.stat;
+    game.pendingEventRoll = {
+      type: 'single',
+      playerId: player.id,
+      stat: stat || null,
+      dice: Math.max(0, (stat ? player.stats[stat].value : (roll?.dice || 2)) -
+        ((roll?.penalty_if_room && tileAt(game, player.position)?.tileId === roll.penalty_if_room.room) ? roll.penalty_if_room.penalty_dice : 0)),
+      thresholds: roll?.thresholds || [],
+      cardName,
+    };
+    return {
+      needsInteraction: true,
+      interaction: { kind:'roll', stat, dice: game.pendingEventRoll.dice, prompt: `Roll ${stat || 'dice'}` }
+    };
+  }
+
+  // Fallback — unknown type, log and continue
+  addLog(game, `[${cardName}] effect type '${type}' not yet implemented — resolve manually.`);
+  return { needsInteraction: false };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// SOCKET EVENTS
+// ══════════════════════════════════════════════════════════════════════════
+io.on('connection', (socket) => {
+  console.log(`[socket] connected: ${socket.id}`);
+
+  socket.on('game:create', ({ playerName }, callback) => {
+    const code=generateCode(), playerId=uuidv4(), token=uuidv4();
+    games[code] = { code, phase:'lobby', players:[{id:playerId,socketId:socket.id,token,name:playerName.trim().slice(0,24),character:null,color:null,connected:true,isHost:true,joinOrder:0}], minPlayers:3, maxPlayers:6, lastActivity:Date.now() };
+    socket.join(code);
+    callback({ ok:true, playerId, token, code });
+    io.to(code).emit('lobby:state', lobbyStateFor(games[code]));
+  });
+
+  socket.on('game:join', ({ code, playerName }, callback) => {
+    const game = games[code];
+    if (!game)                                  return callback({ok:false,error:'Game not found.'});
+    if (game.phase !== 'lobby')                 return callback({ok:false,error:'Game already in progress.'});
+    if (game.players.length >= game.maxPlayers) return callback({ok:false,error:'Game is full.'});
+    const playerId=uuidv4(), token=uuidv4();
+    game.players.push({id:playerId,socketId:socket.id,token,name:playerName.trim().slice(0,24),character:null,color:null,connected:true,isHost:false,joinOrder:game.players.length});
+    touchGame(game); socket.join(code);
+    callback({ok:true,playerId,token,code});
+    io.to(code).emit('lobby:state', lobbyStateFor(game));
+  });
+
+  socket.on('game:rejoin', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Session not found.'});
+    const { game, player } = found;
+    player.socketId=socket.id; player.connected=true;
+    socket.join(game.code); touchGame(game);
+    callback({ok:true,playerId:player.id,code:game.code,phase:game.phase});
+    if (game.phase==='lobby') { io.to(game.code).emit('lobby:state', lobbyStateFor(game)); }
+    else {
+      socket.emit('game:state', publicState(game));
+      if (game.hauntTriggered && game.secrets?.[player.id]) socket.emit('game:secret', game.secrets[player.id]);
+    }
+  });
+
+  socket.on('lobby:character', ({ token, characterId, color }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (game.phase !== 'lobby') return callback({ok:false,error:'Game already started.'});
+    if (game.players.find(p => p.id!==player.id && p.character===characterId)) return callback({ok:false,error:'Character already taken.'});
+    player.character=characterId; player.color=color;
+    touchGame(game); callback({ok:true});
+    io.to(game.code).emit('lobby:state', lobbyStateFor(game));
+  });
+
+  socket.on('game:start', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!player.isHost)                        return callback({ok:false,error:'Only the host can start.'});
+    if (game.players.length < game.minPlayers) return callback({ok:false,error:`Need at least ${game.minPlayers} players.`});
+    if (game.players.some(p => !p.character))  return callback({ok:false,error:'All players must pick a character.'});
+    const state = buildInitialGameState(game.players);
+    Object.assign(game, state);
+    saveGame(game);
+    callback({ok:true});
+    io.to(game.code).emit('game:started', {});
+    broadcastState(game);
+  });
+
+  // ── Start turn ─────────────────────────────────────────────────────────
+  socket.on('game:roll', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining !== null)      return callback({ok:false,error:'Already started your turn.'});
+    if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
+    if (hasDebuff(player, 'lights_out') && player.items.includes('candle')) clearLightsOutIfMet(game, player);
+    let moves = player.stats.speed.value;
+    if (hasDebuff(player, 'lights_out')) {
+      moves = Math.min(1, moves);
+      addLog(game, `${player.name} is in the dark (Lights Out): only 1 move this turn.`);
+    }
+    game.movesRemaining = moves;
+    game.pendingCard = null;
+    touchGame(game);
+    addLog(game, `${player.name} starts their turn — ${moves} move${moves!==1?'s':''}.`);
+    callback({ok:true,moves});
+    broadcastState(game);
+    saveGame(game);
+  });
+
+  // ── Use stairs (floor transition) ─────────────────────────────────────
+  // Client sends game:useStairs when player is on a stair tile and wants to
+  // cross to the connected floor. Costs 1 move.
+  socket.on('game:useStairs', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+
+    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.movesRemaining <= 0)          return callback({ok:false,error:'No moves remaining.'});
+    if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
+
+    const { floor, x, y } = player.position;
+    const tileKey = `${x},${y}`;
+    const currentTile = game.board[floor]?.[tileKey];
+    const special = currentTile?.tileDef?.special;
+
+    // Grand Staircase ↔ Upper Landing (always connected)
+    if (special === 'stairs' && currentTile.tileId === 'grand_staircase') {
+      // Upper Landing is at fixed position on upper floor
+      const ulPos = { floor:'upper', x:4, y:2 };
+      player.position = ulPos;
+      game.movesRemaining -= 1;
+      addLog(game, `${player.name} climbed the Grand Staircase to the Upper Landing.`);
+      touchGame(game); broadcastState(game); saveGame(game);
+      return callback({ok:true, newFloor:'upper'});
+    }
+    if (special === 'stairs' && currentTile.tileId === 'upper_landing') {
+      const gsPos = { floor:'ground', x:4, y:2 };
+      player.position = gsPos;
+      game.movesRemaining -= 1;
+      addLog(game, `${player.name} descended the Grand Staircase to the Ground Floor.`);
+      touchGame(game); broadcastState(game); saveGame(game);
+      return callback({ok:true, newFloor:'ground'});
+    }
+
+    // Stairs from Basement ↔ Foyer (secret door)
+    if (special === 'basement_stairs' && floor === 'basement' && currentTile.tileId === 'basement_stairs') {
+      // Always connects to Foyer at fixed position
+      player.position = { floor:'ground', x:4, y:3 };
+      game.movesRemaining -= 1;
+      addLog(game, `${player.name} climbed the Stairs from Basement to the Foyer.`);
+      touchGame(game); broadcastState(game); saveGame(game);
+      return callback({ok:true, newFloor:'ground'});
+    }
+    if (floor === 'ground' && currentTile.tileId === 'foyer') {
+      // Foyer connects down to Stairs from Basement — only if that tile is placed
+      const bsPlaced = Object.values(game.board.basement).find(t => t.tileId === 'basement_stairs');
+      if (!bsPlaced) return callback({ok:false,error:'The Stairs from Basement have not been discovered yet.'});
+      player.position = { floor:'basement', x:bsPlaced.x, y:bsPlaced.y };
+      game.movesRemaining -= 1;
+      addLog(game, `${player.name} descended through the Foyer to the Stairs from Basement.`);
+      touchGame(game); broadcastState(game); saveGame(game);
+      return callback({ok:true, newFloor:'basement'});
+    }
+
+    return callback({ok:false, error:'No stair connection available from this tile.'});
+  });
+
+  // ── Move ───────────────────────────────────────────────────────────────
+  socket.on('game:move', ({ token, x, y, floor }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    const exitFree = !!(game.exitRollDone && game.exitRollDone.playerId === player.id && game.exitRollDone.free);
+    if (game.movesRemaining <= 0 && !exitFree) return callback({ok:false,error:'No moves remaining.'});
+    if (game.pendingSequence)              return callback({ok:false,error:'Finish the current step first.'});
+    if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
+    if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
+
+    const activeFloor = floor || player.position.floor;
+    const floorBoard  = game.board[activeFloor];
+    const currentTile = floorBoard[`${player.position.x},${player.position.y}`];
+    const dx = Math.abs(x-player.position.x), dy = Math.abs(y-player.position.y);
+    if (!((dx===1&&dy===0)||(dx===0&&dy===1))) return callback({ok:false,error:'Can only move one room at a time.'});
+
+    const dir = x>player.position.x?'east':x<player.position.x?'west':y>player.position.y?'south':'north';
+    if (!currentTile?.placedDoors.includes(dir)) return callback({ok:false,error:'No door in that direction.'});
+
+    const curKey = `${player.position.x},${player.position.y}`;
+
+    // Barrier rooms: leaving by the far door means crossing first (once per turn)
+    if (currentTile.tileDef.special === 'barrier' && player.barrierSide && dir !== player.barrierSide) {
+      if (game.barrierAttempted) return callback({ok:false,error:'You already attempted to cross this turn.'});
+      const br = BARRIER_ROLLS[currentTile.tileId];
+      game.pendingSequence = {
+        type: 'barrier_cross', step: 'roll', playerId: player.id,
+        tileName: currentTile.tileDef.name, stat: br.stat, target: br.target,
+        crossTo: dir, retryMove: { x, y, floor: activeFloor },
+      };
+      callback({ok:true, pendingSequence: game.pendingSequence});
+      broadcastState(game); saveGame(game);
+      return;
+    }
+
+    // Exit-roll rooms: roll when you leave (Medallion holders are immune where noted)
+    const exitCfg = EXIT_ROLLS[currentTile.tileId];
+    const exitDone = game.exitRollDone && game.exitRollDone.playerId === player.id && game.exitRollDone.tileKey === curKey;
+    if (exitCfg && !exitDone && !(exitCfg.medallion && player.items.includes('omen_medallion'))) {
+      game.pendingSequence = {
+        type: 'exit_roll', step: 'roll', playerId: player.id, tileKey: curKey,
+        tileName: currentTile.tileDef.name, stat: exitCfg.stat, target: exitCfg.target, lose: exitCfg.lose,
+        retryMove: { x, y, floor: activeFloor },
+      };
+      callback({ok:true, pendingSequence: game.pendingSequence});
+      broadcastState(game); saveGame(game);
+      return;
+    }
+
+    let targetTile = floorBoard[`${x},${y}`];
+    let wasNewlyPlaced = false;
+
+    if (!targetTile) {
+      let chosen = (game.rotationChoice && game.rotationChoice.playerId === player.id &&
+        game.rotationChoice.x === x && game.rotationChoice.y === y && game.rotationChoice.floor === activeFloor)
+        ? game.rotationChoice : null;
+      if (!chosen) {
+        const peek = peekDiscoveryTile(game, activeFloor, opposite(dir));
+        if (!peek) return callback({ok:false,error:'No valid tile could be placed there.'});
+        if (peek.options.length > 1) {
+          game.pendingSequence = { type: 'rotate_tile', step: 'choose', playerId: player.id, tileId: peek.tileId,
+            tileName: peek.def.name, cardType: peek.def.cardType, floor: activeFloor, x, y,
+            originSide: opposite(dir), options: peek.options, retryMove: { x, y, floor: activeFloor } };
+          callback({ok:true, pendingSequence: game.pendingSequence});
+          broadcastState(game); saveGame(game);
+          return;
+        }
+        chosen = { tileId: peek.tileId, rotation: peek.options[0].rotation };
+      }
+      game.rotationChoice = null;
+      targetTile = placeTileAt(game, chosen.tileId, chosen.rotation, x, y, activeFloor);
+      wasNewlyPlaced = true;
+    } else if (!targetTile.placedDoors.includes(opposite(dir))) {
+      return callback({ok:false,error:'No connecting door on that room.'});
+    }
+
+    player.position = { floor:activeFloor, x, y };
+    game.movesRemaining = Math.max(0, game.movesRemaining - 1);
+    game.movedThisTurn  = true;
+    game.exitRollDone   = null;
+    // Entering a barrier room puts you on the side you came in from
+    player.barrierSide  = targetTile.tileDef.special === 'barrier' ? opposite(dir) : null;
+    addLog(game, `${player.name} moved to the ${targetTile.tileDef.name}.`);
+    touchGame(game);
+
+    // ── Mystic Elevator: moves as soon as you enter it (once per turn) ─────
+    if (targetTile.tileDef.special === 'mystic_elevator') {
+      if (game.elevatorUsed) {
+        addLog(game, `The Mystic Elevator has already moved this turn.`);
+      } else {
+        game.elevatorUsed = true;
+        game.pendingSequence = {
+          type: 'elevator', step: 'roll', playerId: player.id,
+          tileKey: `${x},${y}`, fromFloor: activeFloor, endTurnAfter: false,
+        };
+        addLog(game, `${player.name} steps into the Mystic Elevator…`);
+        callback({ok:true, newTile:targetTile, pendingSequence: game.pendingSequence});
+        broadcastState(game); saveGame(game);
+        return;
+      }
+    }
+
+    // ── Coal Chute: immediately teleport to Basement Landing ──────────────
+    if (targetTile.tileDef.special === 'coal_chute') {
+      player.position = { floor:'basement', x:7, y:4 };
+      addLog(game, `${player.name} slides down the Coal Chute to the Basement Landing!`);
+      callback({ok:true, newTile:targetTile, teleportedTo:'basement_landing'});
+      broadcastState(game); saveGame(game);
+      return;
+    }
+
+    // ── Collapsed Room: discoverer rolls Speed 5+, fail = fall to basement ─
+    if (wasNewlyPlaced && targetTile.tileDef.special === 'collapse') {
+      // Set up a pending sequence so the player clicks through each step
+      game.pendingSequence = {
+        type: 'collapsed_room',
+        step: 'discovered',   // discovered → roll → result → (fall →) damage
+        playerId: player.id,
+        tileId: targetTile.tileId,
+        tileName: targetTile.tileDef.name,
+        x, y, floor: activeFloor,
+      };
+      game.movesRemaining = 0;
+      addLog(game, `${player.name} discovers the Collapsed Room!`);
+      callback({ok:true, newTile:targetTile, pendingSequence: game.pendingSequence});
+      broadcastState(game); saveGame(game);
+      return;
+    }
+
+    // Card trigger — only on first discovery
+    if (wasNewlyPlaced) triggerRoomCard(game, player, targetTile);
+
+    callback({ok:true, newTile:targetTile, pendingCard: game.pendingCard});
+    broadcastState(game);
+    saveGame(game);
+  });
+
+  // ── Advance a pending sequence (collapsed room, vault, etc.) ───────────
+  socket.on('game:advanceSequence', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!game.pendingSequence) return callback({ok:false,error:'No sequence pending.'});
+    if (game.pendingSequence.playerId !== player.id) return callback({ok:false,error:'Not your sequence.'});
+
+    const seq = game.pendingSequence;
+
+    // ── Collapsed Room sequence ──────────────────────────────────────────
+    if (seq.type === 'collapsed_room') {
+      if (seq.step === 'discovered') {
+        seq.step = 'roll';
+        saveGame(game);
+        callback({ok:true, step:'roll'});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'roll') {
+        const { rolls, total } = rollDice(player.stats.speed.value);
+        seq.rollResult = { rolls, total };
+        seq.passed = total >= 5;
+        seq.step = 'result';
+        addLog(game, `${player.name} rolls Speed — ${total} (${rolls.join(', ')}) vs 5+: ${seq.passed ? 'SAFE' : 'FAIL'}.`);
+        saveGame(game);
+        callback({ok:true, step:'result', rolls, total, passed:seq.passed});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'result') {
+        if (seq.passed) {
+          const tile = game.board[seq.floor]?.[`${seq.x},${seq.y}`];
+          if (tile) tile.cardDrawn = true;
+          game.pendingSequence = null;
+          addLog(game, `${player.name} is safe in the Collapsed Room.`);
+          advanceTurn(game); saveGame(game);
+          callback({ok:true, step:'done', fell:false});
+          broadcastState(game);
+          return;
+        }
+        // Fail — draw basement tile
+        const alreadyFell = game.collapsedRoomFell;
+        let destPos = { floor:'basement', x:7, y:4 };
+        let landedTileName = 'Basement Landing';
+        if (!alreadyFell) {
+          for (const bt of Object.values(game.board.basement)) {
+            for (const dir of bt.placedDoors) {
+              const nb = neighbourCoord(bt.x, bt.y, dir);
+              if (!game.board.basement[`${nb.x},${nb.y}`]) {
+                const placed = drawAndPlaceTile(game, nb.x, nb.y, 'basement');
+                if (placed) {
+                  destPos = { floor:'basement', x:nb.x, y:nb.y };
+                  landedTileName = placed.tileDef.name;
+                  // A room discovered by a tile/card effect draws its card (rulebook p.10)
+                  if (placed.tileDef.special === 'vault') { placed.vaultOpened = false; placed.vaultEmpty = false; }
+                  triggerRoomCard(game, player, placed);
+                  break;
+                }
+              }
+            }
+            if (landedTileName !== 'Basement Landing') break;
+          }
+          game.collapsedRoomFell = true;
+        }
+        seq.step = 'fall';
+        seq.destPos = destPos;
+        seq.landedTileName = landedTileName;
+        player.position = destPos;
+        const { total: dmgTotal } = rollDice(1);
+        seq.fallDamage = dmgTotal;
+        if (dmgTotal > 0) {
+          game.pendingDamage = { playerId:player.id, type:'physical', amount:dmgTotal, remaining:dmgTotal };
+          addLog(game, `${player.name} takes ${dmgTotal} physical damage from the fall.`);
+        }
+        addLog(game, `${player.name} crashes through to the ${landedTileName}!`);
+        saveGame(game);
+        callback({ok:true, step:'fall', destPos, landedTileName, fallDamage:dmgTotal});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'fall') {
+        game.pendingSequence = null;
+        if (!game.pendingDamage && !game.pendingCard) advanceTurn(game);
+        saveGame(game);
+        callback({ok:true, step:'done', fell:true});
+        broadcastState(game);
+        return;
+      }
+    }
+
+    // ── Barrier crossing (Tower / Catacombs / Chasm) ─────────────────────
+    if (seq.type === 'barrier_cross') {
+      if (seq.step === 'roll') {
+        const { rolls, total } = rollDice(player.stats[seq.stat].value);
+        seq.rollResult = { rolls, total };
+        seq.passed = total >= seq.target;
+        seq.step = 'result';
+        game.barrierAttempted = true;
+        if (seq.passed) {
+          player.barrierSide = seq.crossTo;
+          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and crosses the ${seq.tileName}.`);
+        } else {
+          game.movesRemaining = 0;
+          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and can't cross the ${seq.tileName} — movement ends.`);
+        }
+        saveGame(game);
+        callback({ok:true, step:'result', rolls, total, passed:seq.passed});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'result') {
+        game.pendingSequence = null;
+        saveGame(game);
+        callback({ok:true, step:'done', retryMove: seq.passed ? seq.retryMove : null});
+        broadcastState(game);
+        return;
+      }
+    }
+
+    // ── Exit roll (Attic / Pentagram Chamber / Junk Room / Graveyard) ────
+    if (seq.type === 'exit_roll') {
+      if (seq.step === 'roll') {
+        const { rolls, total } = rollDice(player.stats[seq.stat].value);
+        seq.rollResult = { rolls, total };
+        seq.passed = total >= seq.target;
+        seq.step = 'result';
+        if (seq.passed) {
+          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and slips out of the ${seq.tileName}.`);
+        } else {
+          const before = player.stats[seq.lose].value;
+          adjustStat(player, seq.lose, -1, game.hauntTriggered);
+          const after = player.stats[seq.lose].value;
+          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and loses 1 ${seq.lose} leaving the ${seq.tileName}.`);
+          // Losing Speed mid-turn shrinks the moves you have left — but you still make it out
+          if (seq.lose === 'speed' && before > after) {
+            game.movesRemaining = Math.max(0, game.movesRemaining - (before - after));
+          }
+          checkDeath(game, player);
+        }
+        game.exitRollDone = { playerId: player.id, tileKey: seq.tileKey, free: true };
+        saveGame(game);
+        callback({ok:true, step:'result', rolls, total, passed:seq.passed});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'result') {
+        game.pendingSequence = null;
+        saveGame(game);
+        callback({ok:true, step:'done', retryMove: seq.retryMove});
+        broadcastState(game);
+        return;
+      }
+    }
+
+    // ── Mystic Elevator: roll 2 dice for the destination floor ───────────
+    if (seq.type === 'elevator' && seq.step === 'roll') {
+      const { rolls, total } = rollDice(2);
+      seq.rollResult = { rolls, total };
+      addLog(game, `${player.name} rolls ${total} (${rolls.join(', ')}) for the Mystic Elevator.`);
+      if (total === 0) {
+        // Everyone riding the elevator takes the damage
+        game.players
+          .filter(pl => pl.status === 'alive' && pl.position.floor === seq.fromFloor &&
+                        `${pl.position.x},${pl.position.y}` === seq.tileKey)
+          .forEach(pl => damageDie(game, pl, 'physical', 1));
+      }
+      if (total >= 4) {
+        seq.step = 'floor_choice';
+        seq.floorOptions = ['upper', 'ground', 'basement'];
+      } else {
+        seq.destFloor = { 3:'upper', 2:'ground', 1:'basement', 0:'basement' }[total];
+        seq.options   = elevatorOptions(game, seq);
+        seq.step      = 'place';
+      }
+      saveGame(game);
+      callback({ok:true, step:seq.step, rolls, total});
+      broadcastState(game);
+      return;
+    }
+
+    // ── Unseen attacker: attacker rolls, then defender rolls ─────────────
+    if (seq.type === 'npc_attack') {
+      if (seq.step === 'attacker_roll') {
+        const { rolls, total } = rollDice(seq.dice);
+        seq.attackRoll = { rolls, total };
+        seq.step     = 'defender_roll';
+        seq.playerId = seq.defenderId;            // now it's the defender's turn to roll
+        addLog(game, `${player.name} rolls ${total} (${rolls.join(', ')}) for ${seq.name}.`);
+        saveGame(game);
+        callback({ok:true, step:'defender_roll', rolls, total});
+        broadcastState(game);
+        return;
+      }
+      if (seq.step === 'defender_roll') {
+        const def = game.players.find(q => q.id === seq.defenderId);
+        const atk = game.players.find(q => q.id === seq.attackerId);
+        const dcount = def.stats[seq.defendStat].value;
+        const { rolls, total } = rollDice(dcount);
+        const hit = seq.attackRoll.total;
+        let outcome;
+        if (hit > total) {
+          const dmg = hit - total;
+          queueDamage(game, { playerId: def.id, type: seq.damageType, amount: dmg, remaining: dmg });
+          outcome = `${seq.name} wins by ${dmg}. ${def.name} must take ${dmg} ${seq.damageType} damage.`;
+          for (const eff of (seq.onDamage || [])) {
+            if (eff.target === 'spear_holder') {
+              const holder = game.players.find(q => q.items.includes('omen_spear') && q.id !== def.id);
+              if (holder && !def.items.includes('omen_spear')) {
+                adjustStat(holder, 'might', eff.amount, game.hauntTriggered);
+                outcome += ` ${holder.name} (holding the Spear) gains ${eff.amount} Might.`;
+              }
+            }
+          }
+        } else if (hit === total) {
+          outcome = 'A tie — nobody is hurt.';
+        } else {
+          outcome = `${def.name} fends off the attack.`;
+        }
+        addLog(game, `${def.name} defends with ${total} (${rolls.join(', ')}) against ${hit}. ${outcome}`);
+        recordRoll(game, `${seq.name} attacks ${def.name}`, [
+          { playerId: atk.id, name: atk.name, label: `${seq.name} — attack (${seq.dice} dice)`, rolls: seq.attackRoll.rolls, total: hit, outcome: '' },
+          { playerId: def.id, name: def.name, label: `Defends with ${capWord(seq.defendStat)} (${dcount} dice)`, rolls, total, outcome },
+        ], true);
+        game.pendingSequence = null;
+        if (seq.endTurnAfter) advanceTurn(game);
+        touchGame(game); saveGame(game);
+        callback({ok:true, step:'done'});
+        broadcastState(game);
+        return;
+      }
+    }
+
+    // ── Vault sequence ───────────────────────────────────────────────────
+    if (seq.type === 'vault_attempt') {
+      const dcount = player.stats.knowledge.value;
+      const { rolls, total } = rollDice(dcount);
+      const tile = tileAt(game, player.position);
+      let opened = false, empty = false, outcome;
+      if (tile?.vaultEmpty) {
+        empty = true;
+        outcome = 'The Vault is already empty.';
+      } else if (total >= 6) {
+        tile.vaultOpened = true;
+        tile.vaultEmpty  = true;
+        const names = [];
+        for (let i = 0; i < 2; i++) {
+          const itemId = game.decks.item.shift();
+          if (itemId) { player.items.push(itemId); names.push(cardName(itemId)); }
+        }
+        opened  = true;
+        outcome = `The Vault opens! You find: ${names.join(' and ') || 'nothing (the item deck is empty)'}.`;
+      } else {
+        outcome = `${total} is less than 6 — the Vault stays locked. You can try again next turn.`;
+      }
+      addLog(game, `${player.name} attempts to open the Vault — ${total} (${rolls.join(', ')}) vs Knowledge 6+. ${outcome}`);
+      recordRoll(game, 'Opening the Vault', [{ playerId: player.id, name: player.name,
+        label: `Knowledge (${dcount} dice) — need 6+`, rolls, total, outcome }]);
+      game.pendingSequence = null;
+      callback({ok:true, opened, empty, rolls, total});
+      broadcastState(game); saveGame(game);
+      return;
+    }
+
+    callback({ok:false, error:'Unknown sequence step.'});
+  });
+
+  // ── Player picks from a sequence (elevator floor / room destination) ───
+  socket.on('game:sequenceChoose', ({ token, choice }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    const seq = game.pendingSequence;
+    if (!seq) return callback({ok:false,error:'Nothing to choose right now.'});
+    if (seq.playerId !== player.id) return callback({ok:false,error:'Not your choice.'});
+
+    // Elevator rolled a 4: pick any floor
+    if (seq.type === 'elevator' && seq.step === 'floor_choice') {
+      if (!(seq.floorOptions || []).includes(choice)) return callback({ok:false,error:'Pick a floor.'});
+      seq.destFloor = choice;
+      seq.options   = elevatorOptions(game, seq);
+      seq.step      = 'place';
+      saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    // Choose where the tile goes (elevator or "What the…?")
+    if ((seq.type === 'elevator' || seq.type === 'relocate_room') && seq.step === 'place') {
+      const tile = game.board[seq.fromFloor]?.[seq.tileKey];
+      if (choice === 'stay') {
+        if (seq.options.length) return callback({ok:false,error:'Choose a doorway.'});
+        addLog(game, `The ${seq.tileName || 'Mystic Elevator'} has nowhere to go and stays put.`);
+      } else {
+        const opt = seq.options[Number(choice)];
+        if (!opt || !tile) return callback({ok:false,error:'Invalid choice.'});
+        relocateTile(game, tile, opt);
+        addLog(game, `${player.name} moves the ${tile.tileDef.name} to the ${opt.floor} floor (${opt.label.replace(/^\([a-z]+ floor\) /, '').toLowerCase()}).`);
+      }
+      game.pendingSequence = null;
+      if (seq.endTurnAfter) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    // Put a searched-out tile (the Patio) into the house
+    if (seq.type === 'place_new_tile' && seq.step === 'place') {
+      const opt = seq.options[Number(choice)];
+      if (!opt) return callback({ok:false,error:'Choose a doorway.'});
+      const def = [...TILE_DATA.starting, ...TILE_DATA.drawPile].find(t => t.id === seq.tileId);
+      const di  = game.decks.tiles.indexOf(seq.tileId);
+      if (di >= 0) game.decks.tiles.splice(di, 1);
+      game.decks.tiles = shuffle(game.decks.tiles);          // "and shuffle that stack"
+      const placed = { tileId: seq.tileId, tileDef: def, rotation: opt.rotation,
+        placedDoors: rotateDoors(def.doors, opt.rotation), x: opt.x, y: opt.y, floor: opt.floor,
+        cardDrawn: true,                                       // placed by a card, not discovered by walking in
+        droppedItems: [] };
+      game.board[opt.floor][`${opt.x},${opt.y}`] = placed;
+      seq.riders.forEach(id => {
+        const pl = game.players.find(q => q.id === id);
+        if (pl) { pl.position = { floor: opt.floor, x: opt.x, y: opt.y }; pl.barrierSide = null; }
+      });
+      addLog(game, `The ${seq.tileName} is put into the house and ${seq.riders.length} explorer${seq.riders.length !== 1 ? 's land' : ' lands'} there.`);
+      game.pendingSequence = null;
+      if (seq.endTurnAfter) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    if (seq.type === 'choose_room' && seq.step === 'place') {
+      const opt = seq.options[Number(choice)];
+      if (!opt) return callback({ok:false,error:'Choose a room.'});
+      player.position = { floor: opt.floor, x: opt.x, y: opt.y };
+      player.barrierSide = null;
+      addLog(game, `${player.name} slides down into the ${tileAt(game, player.position)?.tileDef?.name}.`);
+      game.pendingSequence = null;
+      if (seq.endTurnAfter) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    if (seq.type === 'rotate_tile' && seq.step === 'choose') {
+      const opt = seq.options[Number(choice)];
+      if (!opt) return callback({ok:false,error:'Choose an orientation.'});
+      game.rotationChoice = { playerId: player.id, x: seq.x, y: seq.y, floor: seq.floor, tileId: seq.tileId, rotation: opt.rotation };
+      game.pendingSequence = null;
+      saveGame(game);
+      callback({ok:true, retryMove: seq.retryMove});   // the client repeats the move, which now places the tile as chosen
+      broadcastState(game);
+      return;
+    }
+
+    if (seq.type === 'link_place' && seq.step === 'place') {
+      const opt  = seq.options[Number(choice)];
+      const from = findTileObj(game, seq.fromTileId);
+      const dest = opt && findTileObj(game, opt.tileId);
+      if (!opt || !from || !dest) return callback({ok:false,error:'Choose a room.'});
+      dest.tokens = dest.tokens || [];
+      if (!dest.tokens.includes(seq.kind)) dest.tokens.push(seq.kind);
+      game.links = game.links || {};
+      game.links[seq.kind] = [seq.fromTileId, opt.tileId];
+      seq.destTileId = opt.tileId; seq.destName = dest.tileDef.name; seq.destFloor = opt.floor;
+      seq.step = 'use_now';
+      addLog(game, `The second ${LINK_NAMES[seq.kind]} token goes in the ${dest.tileDef.name} (${opt.floor} floor).`);
+      saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    if (seq.type === 'link_place' && seq.step === 'use_now') {
+      if (choice === 'yes') {
+        const dest = findTileObj(game, seq.destTileId);
+        if (!dest) return callback({ok:false,error:'The other end is missing.'});
+        player.position = { floor: dest.floor, x: dest.x, y: dest.y };
+        player.barrierSide = null;
+        if (game.movesRemaining !== null) game.movesRemaining = Math.max(0, game.movesRemaining - 1);
+        game.movedThisTurn = true;
+        addLog(game, `${player.name} goes through the ${LINK_NAMES[seq.kind]} to the ${dest.tileDef.name}.`);
+        if (seq.kind === 'secret_stairs') {
+          // Following the stairs right away draws an event card in the new room
+          const card = drawCard(game, 'event');
+          if (card) {
+            addLog(game, `${player.name} draws the Event: ${card.name}.`);
+            game.pendingCard = { cardType: 'event', card, tileName: dest.tileDef.name, x: dest.x, y: dest.y };
+            game.movesRemaining = 0;
+          }
+        }
+      }
+      game.pendingSequence = null;
+      if (!game.pendingCard && seq.endTurnAfter) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    callback({ok:false,error:'Unknown choice step.'});
+  });
+
+  // ── Gallery: optionally jump down to the Ballroom ──────────────────────
+  socket.on('game:galleryFall', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const tile = tileAt(game, player.position);
+    if (tile?.tileId !== 'gallery') return callback({ok:false,error:'You are not in the Gallery.'});
+    const ballroom = Object.values(game.board.ground).find(t => t.tileId === 'ballroom');
+    if (!ballroom) return callback({ok:false,error:'The Ballroom has not been discovered yet.'});
+
+    player.position    = { floor:'ground', x:ballroom.x, y:ballroom.y };
+    player.barrierSide = null;
+    game.movedThisTurn = true;
+    addLog(game, `${player.name} leaps from the Gallery and crashes down into the Ballroom!`);
+    damageDie(game, player, 'physical', 1);
+    touchGame(game); saveGame(game);
+    callback({ok:true, newFloor:'ground'});
+    broadcastState(game);
+  });
+
+  // ── Walk through a Secret Passage / Secret Stairs (costs 1 space) ───────────
+  socket.on('game:useLink', ({ token, kind }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!LINK_NAMES[kind])                 return callback({ok:false,error:'Unknown link.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const here = tileAt(game, player.position);
+    const pair = game.links?.[kind];
+    if (!here || !pair || !pair.includes(here.tileId)) return callback({ok:false,error:`There is no ${LINK_NAMES[kind]} token here.`});
+    if (game.movesRemaining < 1)           return callback({ok:false,error:'You need 1 move left to use it.'});
+    const dest = findTileObj(game, pair.find(id => id !== here.tileId));
+    if (!dest) return callback({ok:false,error:'The other end is missing.'});
+    player.position = { floor: dest.floor, x: dest.x, y: dest.y };
+    player.barrierSide = null;
+    game.movesRemaining -= 1;
+    game.movedThisTurn = true;
+    addLog(game, `${player.name} goes through the ${LINK_NAMES[kind]} to the ${dest.tileDef.name}.`);
+    touchGame(game); saveGame(game);
+    callback({ok:true, newFloor: dest.floor});
+    broadcastState(game);
+  });
+
+  // ── Use a token's action: open the Safe / Closet, search the Skeletons ──────
+  socket.on('game:useToken', ({ token, kind }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    const cfg = TOKEN_ACTIONS[kind];
+    if (!cfg)                              return callback({ok:false,error:'Unknown token.'});
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const here = tileAt(game, player.position);
+    if (!here?.tokens?.includes(kind))     return callback({ok:false,error:`There is no ${cfg.title} token here.`});
+    const key = `${kind}@${player.position.floor},${player.position.x},${player.position.y}`;
+    if ((game.tokenUsed || []).includes(key)) return callback({ok:false,error:`You already tried the ${cfg.title} this turn.`});
+    (game.tokenUsed = game.tokenUsed || []).push(key);
+    const dice = cfg.stat ? player.stats[cfg.stat].value : cfg.dice;
+    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: cfg.stat || null, dice, endsTurn: false,
+      thresholds: cfg.thresholds, cardName: cfg.title };
+    addLog(game, `${player.name} tries the ${cfg.title}.`);
+    touchGame(game); saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── Use a Mystic Slide token left in this room (Might roll, once per turn) ──
+  socket.on('game:useSlide', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
+    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice)
+      return callback({ok:false,error:'Finish the current step first.'});
+    const tile = tileAt(game, player.position);
+    if (!tile?.tokens?.includes('slide')) return callback({ok:false,error:'There is no Mystic Slide here.'});
+    if (game.slideAttempted) return callback({ok:false,error:'You already tried the Slide this turn.'});
+    game.slideAttempted = true;
+    addLog(game, `${player.name} tries to use the Mystic Slide.`);
+    startSlideRoll(game, player, false);
+    touchGame(game); saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── Attempt vault (from HUD button while in vault tile) ─────────────────
+  socket.on('game:attemptVault', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    const pos  = player.position;
+    const tile = game.board[pos.floor]?.[`${pos.x},${pos.y}`];
+    if (!tile || tile.tileDef.special !== 'vault') return callback({ok:false,error:'Not in the Vault.'});
+    if (tile.vaultEmpty) return callback({ok:false,error:'The Vault is already empty.'});
+    if (game.pendingSequence) return callback({ok:false,error:'Another sequence is already in progress.'});
+    if (game.vaultAttempted)  return callback({ok:false,error:'You already tried to open the Vault this turn.'});
+    game.vaultAttempted = true;
+    game.pendingSequence = { type:'vault_attempt', step:'roll', playerId:player.id };
+    saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── Resolve card ────────────────────────────────────────────────────────
+  socket.on('game:resolveCard', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (!game.pendingCard)                 return callback({ok:false,error:'No card to resolve.'});
+    if (game.pendingSequence)              return callback({ok:false,error:'Finish the current step first.'});
+
+    const pc = game.pendingCard;
+
+    // Omen: increment count, then haunt roll
+    if (pc.cardType === 'omen') {
+      game.pendingCard = null;
+      addLog(game, `${player.name} resolves the Omen: ${pc.card?.name}.`);
+      const result = performHauntRoll(game, player);
+      touchGame(game); saveGame(game);
+      callback({ok:true, hauntTriggered: result.haunted});
+      if (!result.haunted) { advanceTurn(game); broadcastState(game); }
+      return;
+    }
+
+    // Item: already in inventory, just end turn
+    if (pc.cardType === 'item') {
+      game.pendingCard = null;
+      addLog(game, `${player.name} keeps the ${pc.card?.name}.`);
+      advanceTurn(game); touchGame(game); saveGame(game);
+      callback({ok:true});
+      broadcastState(game);
+      return;
+    }
+
+    // Event: run the effect engine
+    const card = pc.card;
+    const effects = card?.effects;
+    game.pendingCard = null;
+    addLog(game, `${player.name} draws the Event: ${card?.name}.`);
+
+    if (!effects || effects.type === 'none') {
+      // No automated effect — just end turn
+      advanceTurn(game); touchGame(game); saveGame(game);
+      callback({ok:true, needsInteraction: false});
+      broadcastState(game);
+      return;
+    }
+
+    const result = executeEventEffect(game, player, effects, card);
+    touchGame(game);
+
+    if (result.needsInteraction) {
+      // Broadcast FIRST so client receives new pendingEventRoll/pendingChoice
+      // state before the callback fires and potentially clears the modal
+      saveGame(game);
+      broadcastState(game);
+      callback({ok:true, needsInteraction: true, interaction: result.interaction});
+    } else {
+      advanceTurn(game); saveGame(game);
+      broadcastState(game);
+      callback({ok:true, needsInteraction: false});
+    }
+  });
+
+  // ── Submit event roll (stat_roll / dice_roll result from client) ─────────
+  socket.on('game:eventRoll', ({ token, roll }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!game.pendingEventRoll) return callback({ok:false,error:'No event roll pending.'});
+
+    const per = game.pendingEventRoll;
+
+    // Validate this player should be rolling
+    if (per.type === 'single' && per.playerId !== player.id)
+      return callback({ok:false,error:'Not your roll.'});
+    if (per.type === 'group' && !per.pending.includes(player.id))
+      return callback({ok:false,error:'Not your roll.'});
+
+    // Perform the actual roll server-side (client just triggers it)
+    const stat   = per.stat;
+    const target = per.type === 'group'
+      ? game.players.find(p => p.id === player.id)
+      : game.players.find(p => p.id === per.playerId);
+
+    const diceCount = per.dice != null ? per.dice : target.stats[stat].value;
+    const { rolls, total } = rollDice(diceCount);
+
+    if (per.type === 'group') {
+      per.results[player.id] = { rolls, total, dice: diceCount };
+      per.pending = per.pending.filter(id => id !== player.id);
+      addLog(game, `${player.name} rolls ${total} (${rolls.join(',')}).`);
+
+      if (per.pending.length === 0) {
+        // All rolled — apply effects per player
+        const entries = [];
+        for (const [pid, res] of Object.entries(per.results)) {
+          const p2 = game.players.find(p => p.id === pid);
+          if (!p2) continue;
+          const lines = captureLog(game, () => applyThresholdEffects(game, p2, per.thresholds, res.total, per.cardName));
+          entries.push({ playerId: pid, name: p2.name,
+            label: per.stat ? `${capWord(per.stat)} (${res.dice} dice)` : `${res.dice} dice`,
+            rolls: res.rolls, total: res.total, outcome: lines.join(' ') });
+        }
+        recordRoll(game, per.cardName, entries);
+        game.pendingEventRoll = null;
+        if (!startPatioPlacement(game)) advanceTurn(game);
+        saveGame(game);
+        callback({ok:true, total, rolls, done:true});
+        broadcastState(game);
+      } else {
+        saveGame(game);
+        callback({ok:true, total, rolls, done:false, stillWaiting: per.pending.length});
+        broadcastState(game);
+      }
+    } else {
+      // Single player roll
+      addLog(game, `${player.name} rolls ${stat ? stat : ''} — ${total} (${rolls.join(',')}).`);
+      console.log(`[eventRoll] single: player=${player.name} stat=${stat} total=${total} thresholds=${per.thresholds.length}`);
+      const lines = captureLog(game, () => applyThresholdEffects(game, target, per.thresholds, total, per.cardName));
+      recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name,
+        label: stat ? `${capWord(stat)} (${diceCount} dice)` : `${diceCount} dice`,
+        rolls, total, outcome: lines.join(' ') }]);
+      game.pendingEventRoll = null;
+      console.log(`[eventRoll] after apply: pendingDamage=${!!game.pendingDamage} pendingChoice=${!!game.pendingChoice}`);
+      if (startPatioPlacement(game)) {
+        // waiting for the Patio's doorway to be chosen
+      } else if (per.endsTurn !== false && !game.pendingDamage && !game.pendingChoice && !game.pendingSequence && !game.pendingCard) {
+        advanceTurn(game);
+      }
+      saveGame(game);
+      callback({ok:true, total, rolls});
+      broadcastState(game);
+    }
+  });
+
+  // ── Submit event choice (player_choice interaction) ──────────────────────
+  socket.on('game:eventChoice', ({ token, choiceId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!game.pendingChoice) return callback({ok:false,error:'No choice pending.'});
+    if (game.pendingChoice.playerId !== player.id) return callback({ok:false,error:'Not your choice.'});
+
+    const pc = game.pendingChoice;
+    game.pendingChoice = null;
+    addLog(game, `${player.name} chooses: ${choiceId}.`);
+
+    // Execute the chosen branch
+    const branch = pc.branches?.[choiceId];
+    if (branch) {
+      const result = executeEventEffect(game, player, branch, pc.cardName);
+      if (result.needsInteraction) {
+        saveGame(game);
+        // Broadcast FIRST so client gets new state before callback fires
+        broadcastState(game);
+        callback({ok:true, needsInteraction:true, interaction:result.interaction});
+        return;
+      }
+    }
+    if (!game.pendingDamage && !game.pendingEventRoll) advanceTurn(game);
+    saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Discard item for event ───────────────────────────────────────────────
+  socket.on('game:discardItem', ({ token, itemId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!game.pendingItemDiscard) return callback({ok:false,error:'No item discard pending.'});
+    if (game.pendingItemDiscard.playerId !== player.id) return callback({ok:false,error:'Not your discard.'});
+
+    const idx = player.items.indexOf(itemId);
+    if (idx === -1) return callback({ok:false,error:'You do not have that item.'});
+
+    player.items.splice(idx, 1);
+    // Put it back on the item deck (shuffled in)
+    const pos = Math.floor(Math.random() * (game.decks.item.length + 1));
+    game.decks.item.splice(pos, 0, itemId);
+
+    addLog(game, `${player.name} discards ${itemId} back to the item deck.`);
+
+    // Apply any follow-up effect (e.g. gain 1 Knowledge)
+    const followUp = game.pendingItemDiscard.followUp;
+    game.pendingItemDiscard = null;
+    if (followUp) executeEventEffect(game, player, followUp, '');
+
+    advanceTurn(game); touchGame(game); saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── Apply damage ────────────────────────────────────────────────────────
+  socket.on('game:applyDamage', ({ token, stat, amount }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!game.pendingDamage || game.pendingDamage.playerId !== player.id) return callback({ok:false,error:'No pending damage for you.'});
+    const pd = game.pendingDamage;
+    const statCat = ['speed','might'].includes(stat) ? 'physical' : 'mental';
+    if (pd.type !== 'any' && pd.type !== statCat) return callback({ok:false,error:`Must take ${pd.type} damage.`});
+    const delta  = -Math.min(1, pd.remaining);
+    const result = adjustStat(player, stat, delta, game.hauntTriggered);
+    pd.remaining += delta;
+    addLog(game, `${player.name} takes 1 ${stat} damage (now ${result.newValue}).`);
+    if (result.died) { checkDeath(game, player); releaseDamage(game); }
+    else if (pd.remaining <= 0) { releaseDamage(game); }
+    touchGame(game); saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── End turn ────────────────────────────────────────────────────────────
+  socket.on('game:endTurn', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
+    if (game.pendingCard)   return callback({ok:false,error:`Resolve the ${game.pendingCard.cardType} card first.`});
+    if (game.pendingDamage) return callback({ok:false,error:'Resolve pending damage first.'});
+    if (game.pendingSequence) return callback({ok:false,error:'Finish the current step first.'});
+
+    // Can't end turn on the Coal Chute — should never happen due to teleport, but safety check
+    const pos = player.position;
+    const currentTile = game.board[pos.floor]?.[`${pos.x},${pos.y}`];
+    if (currentTile?.tileDef?.special === 'coal_chute') {
+      return callback({ok:false, error:'You cannot end your turn on the Coal Chute.'});
+    }
+
+    // Parked on the Mystic Elevator all turn without moving: it moves at the end of the turn
+    const parked = tileAt(game, pos);
+    if (parked?.tileDef?.special === 'mystic_elevator' && !game.elevatorUsed && !game.movedThisTurn) {
+      game.elevatorUsed = true;
+      game.pendingSequence = {
+        type: 'elevator', step: 'roll', playerId: player.id,
+        tileKey: `${pos.x},${pos.y}`, fromFloor: pos.floor, endTurnAfter: true,
+      };
+      addLog(game, `${player.name} ends their turn in the Mystic Elevator — it hums to life…`);
+      saveGame(game);
+      callback({ok:true, pendingSequence: game.pendingSequence});
+      broadcastState(game);
+      return;
+    }
+
+    // Also can't end turn with moves remaining if player hasn't acted yet (movesRemaining === null means unstarted)
+    // movesRemaining = 0 is fine — player used all moves or was stopped by a card
+
+    advanceTurn(game); touchGame(game); saveGame(game);
+    callback({ok:true});
+    broadcastState(game);
+  });
+
+  // ── Disconnect ──────────────────────────────────────────────────────────
+  socket.on('disconnect', () => {
+    for (const game of Object.values(games)) {
+      const p = game.players.find(p => p.socketId === socket.id);
+      if (!p) continue;
+      p.connected = false;
+      if (game.phase === 'lobby') {
+        if (p.isHost) {
+          const next = game.players.find(pl => pl.id!==p.id && pl.connected);
+          if (next) { next.isHost=true; p.isHost=false; }
+        }
+        io.to(game.code).emit('lobby:state', lobbyStateFor(game));
+      } else { broadcastState(game); }
+      break;
+    }
+  });
+});
+
+loadSavedGames();
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`\n🏚  Betrayal server running on http://0.0.0.0:${PORT}\n`);
+});
+
+// Lets tests drive the server in-process; has no effect when run with `node server/index.js`
+if (require.main !== module) module.exports = { games, io, server, publicState };

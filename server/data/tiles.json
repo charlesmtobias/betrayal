@@ -1,0 +1,875 @@
+{
+  "starting": [
+    {
+      "id": "entrance_hall",
+      "name": "Entrance Hall",
+      "floors": [
+        "ground"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "starting",
+      "rulesText": "STARTING TILE · connected to Foyer",
+      "rulebookNotes": "",
+      "startPosition": {
+        "floor": "ground",
+        "x": 4,
+        "y": 4
+      }
+    },
+    {
+      "id": "foyer",
+      "name": "Foyer",
+      "floors": [
+        "ground"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "starting",
+      "rulesText": "STARTING TILE · connected to Entrance Hall & Grand Staircase",
+      "rulebookNotes": "",
+      "startPosition": {
+        "floor": "ground",
+        "x": 4,
+        "y": 3
+      }
+    },
+    {
+      "id": "grand_staircase",
+      "name": "Grand Staircase",
+      "floors": [
+        "ground"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": true,
+      "isOutdoor": false,
+      "special": "stairs",
+      "rulesText": "STARTING TILE · stairs → Upper Landing",
+      "rulebookNotes": "The Grand Staircase and the Upper Landing are two separate rooms.",
+      "startPosition": {
+        "floor": "ground",
+        "x": 4,
+        "y": 2
+      }
+    },
+    {
+      "id": "upper_landing",
+      "name": "Upper Landing",
+      "floors": [
+        "upper"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "stairs",
+      "rulesText": "STARTING TILE · stairs → Grand Staircase",
+      "rulebookNotes": "The Grand Staircase and the Upper Landing are two separate rooms.",
+      "startPosition": {
+        "floor": "upper",
+        "x": 4,
+        "y": 2
+      }
+    },
+    {
+      "id": "basement_landing",
+      "name": "Basement Landing",
+      "floors": [
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "starting",
+      "rulesText": "STARTING TILE · entry point for all basement stairs",
+      "rulebookNotes": "",
+      "startPosition": {
+        "floor": "basement",
+        "x": 7,
+        "y": 4
+      }
+    }
+  ],
+  "drawPile": [
+    {
+      "id": "basement_stairs",
+      "name": "Stairs from Basement",
+      "floors": [
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "basement_stairs",
+      "rulesText": "Leads to and from Foyer",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "underground_lake",
+      "name": "Underground Lake",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "east"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "floors": [
+        "ground",
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "east"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "statuary_corridor",
+      "name": "Statuary Corridor",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "bloody_room",
+      "name": "Bloody Room",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": "item",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "library",
+      "name": "Library",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "south",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "once_per_game",
+      "rulesText": "Once per game, if you end your turn here, gain 1 Knowledge",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "balcony",
+      "name": "Balcony",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "event",
+      "doors": [
+        "east",
+        "west"
+      ],
+      "hasWindows": true,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "gymnasium",
+      "name": "Gymnasium",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "south",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "once_per_game",
+      "rulesText": "Once per game, if you end your turn here, gain 1 Speed",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "storeroom",
+      "name": "Storeroom",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "item",
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "attic",
+      "name": "Attic",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "event",
+      "doors": [
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "exit_roll",
+      "rulesText": "When exiting, you must attempt a Speed roll of 3+. If you fail, lose 1 Might (but continue moving).",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "gallery",
+      "name": "Gallery",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "gallery_fall",
+      "rulesText": "You can choose to fall to the Ballroom if it’s in the house. If you do, take 1 die of physical damage.",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "ballroom",
+      "name": "Ballroom",
+      "floors": [
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "furnace_room",
+      "name": "Furnace Room",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "end_of_turn_damage",
+      "rulesText": "If you end your turn here, take 1 point of physical damage.",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "tower",
+      "name": "Tower",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "event",
+      "doors": [
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": "barrier",
+      "rulesText": "You can attempt a Might roll of 3+ to cross. If you fail, you stop moving.",
+      "rulebookNotes": "This is a barrier room. A barrier room has two parts and can stop you from moving to the other side of the room. Crossing a barrier requires a trait roll printed on the tile. You can attempt this roll once during your turn. Crossing the barrier doesn’t count as moving a space since you are technically still on the same tile. If you fail the roll, your movement ends. On your next turn, you may attempt another roll to cross, or you can go back the way you came.\nExplorers can’t fight or interact in any way with an explorer in the same room but on the opposite side of the barrier. Monsters always ignore barriers, but if a monster ends its movement in a barrier room, the traitor must decide which side of the barrier it’s on.\nIf a tile or card causes you to land in a barrier room, you decide which side of the room to end up in. If the arrival requires placing a square token in the new room (such as with the Collapsed Room or the Secret Passage), then that token is permanently on the side of the room you chose."
+    },
+    {
+      "id": "wine_cellar",
+      "name": "Wine Cellar",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "item",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "pent_chamber",
+      "name": "Pentagram Chamber",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "east"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "exit_roll",
+      "rulesText": "When exiting, you must attempt a Knowledge roll of 4+. If you fail, lose 1 Sanity (but continue moving)/",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "crypt",
+      "name": "Crypt",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "end_of_turn_damage",
+      "rulesText": "If you end your turn here, take 1 point of mental damage",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "operating_lab",
+      "name": "Operating Laboratory",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "east"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "junk_room",
+      "name": "Junk Room",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "exit_roll",
+      "rulesText": "When exiting, you must attempt a Might roll of 3+. If you fail, lose 1 Speed (but continue moving).",
+      "rulebookNotes": "If this room lowers your Speed as you exit it, and your new Speed would mean you don’t have enough movement left to leave, you still make it out. You stop moving on the tile adjacent to the Junk Room instead."
+    },
+    {
+      "id": "organ_room",
+      "name": "Organ Room",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "south",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "catacombs",
+      "name": "Catacombs",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "barrier",
+      "rulesText": "You can attempt a Sanity roll of 6+ to cross. If you fail, you stop moving.",
+      "rulebookNotes": "This is a barrier room. A barrier room has two parts and can stop you from moving to the other side of the room. Crossing a barrier requires a trait roll printed on the tile. You can attempt this roll once during your turn. Crossing the barrier doesn’t count as moving a space since you are technically still on the same tile. If you fail the roll, your movement ends. On your next turn, you may attempt another roll to cross, or you can go back the way you came.\nExplorers can’t fight or interact in any way with an explorer in the same room but on the opposite side of the barrier. Monsters always ignore barriers, but if a monster ends its movement in a barrier room, the traitor must decide which side of the barrier it’s on.\nIf a tile or card causes you to land in a barrier room, you decide which side of the room to end up in. If the arrival requires placing a square token in the new room (such as with the Collapsed Room or the Secret Passage), then that token is permanently on the side of the room you chose."
+    },
+    {
+      "id": "game_room",
+      "name": "Game Room",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south",
+        "east"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "dining_room",
+      "name": "Dining Room",
+      "floors": [
+        "ground"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "east"
+      ],
+      "hasWindows": true,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "larder",
+      "name": "Larder",
+      "floors": [
+        "basement"
+      ],
+      "cardType": "item",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "once_per_game",
+      "rulesText": "Once per game, if you end your turn here, gain 1 Might.",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "patio",
+      "name": "Patio",
+      "floors": [
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "graveyard",
+      "name": "Graveyard",
+      "floors": [
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": "exit_roll",
+      "rulesText": "When exiting, you must attempt a Sanity roll of 4+. If you fail, lose 1 Knowledge (but continue moving).",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "chasm",
+      "name": "Chasm",
+      "floors": [
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "barrier",
+      "rulesText": "You can attempt a Speed roll of 3+ to cross. If you fail, you stop moving.",
+      "rulebookNotes": "This is a barrier room. A barrier room has two parts and can stop you from moving to the other side of the room. Crossing a barrier requires a trait roll printed on the tile. You can attempt this roll once during your turn. Crossing the barrier doesn’t count as moving a space since you are technically still on the same tile. If you fail the roll, your movement ends. On your next turn, you may attempt another roll to cross, or you can go back the way you came.\nExplorers can’t fight or interact in any way with an explorer in the same room but on the opposite side of the barrier. Monsters always ignore barriers, but if a monster ends its movement in a barrier room, the traitor must decide which side of the barrier it’s on.\nIf a tile or card causes you to land in a barrier room, you decide which side of the room to end up in. If the arrival requires placing a square token in the new room (such as with the Collapsed Room or the Secret Passage), then that token is permanently on the side of the room you chose."
+    },
+    {
+      "id": "abandoned_room",
+      "name": "Abandoned Room",
+      "floors": [
+        "ground",
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "vault",
+      "name": "Vault",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "vault",
+      "rulesText": "You can attempt a Knowledge roll of 6+ to open and empty the vault.",
+      "rulebookNotes": "If a tile or card (such as the Collapsed Room) causes you to land in this room, you arrive outside the locked vault door. Once the vault has been opened, put the square “Vault Empty” token on it. The traitor doesn’t open the vault door automatically: He or she must attempt a roll to open it."
+    },
+    {
+      "id": "gardens",
+      "name": "Gardens",
+      "floors": [
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "creaky_hall",
+      "name": "Creaky Hallway",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "coal_chute",
+      "name": "Coal Chute",
+      "floors": [
+        "ground"
+      ],
+      "cardType": null,
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "coal_chute",
+      "rulesText": "One-way slide to Basement Landing",
+      "rulebookNotes": "When you enter this tile, you move immediately to the Basement Landing. Entering the Coal Chute and sliding to the Basement Landing counts as moving 1 space. A turn can’t end with a character on the Coal Chute tile."
+    },
+    {
+      "id": "chapel",
+      "name": "Chapel",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north"
+      ],
+      "hasWindows": true,
+      "isOutdoor": false,
+      "special": "once_per_game",
+      "rulesText": "Once per game, if you end your turn here, gain 1 Sanity.",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "charred_room",
+      "name": "Charred Room",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "mystic_elevator",
+      "name": "Mystic Elevator",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "mystic_elevator",
+      "rulesText": "Once per turn, roll 2 dice and move this room next to any open door on: \n4 Any floor\n3 Upper floor\n2 Ground floor\n1 Basement\n0 Basement, then take 1 die of physical damage",
+      "rulebookNotes": "This tile moves as soon as you enter it. Roll 2 dice and put it adjacent to a connecting door on the appropriate floor (if there isn’t one, leave the tile where it is). If you roll the floor the Mystic Elevator is already on, you can move the tile to a different connecting door on that floor. You can use the elevator only once a turn.\nMonsters and the traitor can both use the Mystic Elevator to go wherever they wish without rolling. However, the tile still moves only once during each entire traitor/monster set of turns, the first time either a traitor or monster enters it. In other words, if the traitor uses the Mystic Elevator during his or her turn, then it will not work if a monster enters it on its next turn. A hero must roll for the destination floor each turn he or she enters the Mystic Elevator, or at the end of each entire turn that hero spends on that tile without moving.\nIf one or more explorers are already in the Mystic Elevator and another explorer enters it and rolls a 0, all the explorers in the elvator take the damage.\nIf an effect of another tile or card leads to the Mystic Elevator (such as the Collapsed Room or Secret Passage), the token placed by that effect stays on the Mystic Elevator tile even if it moves."
+    },
+    {
+      "id": "servants_quarters",
+      "name": "Servants’ Quarters",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "master_bedroom",
+      "name": "Master Bedroom",
+      "floors": [
+        "upper"
+      ],
+      "cardType": "omen",
+      "doors": [
+        "north",
+        "west"
+      ],
+      "hasWindows": true,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "research_lab",
+      "name": "Research Laboratory",
+      "floors": [
+        "upper",
+        "basement"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north",
+        "south"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "conservatory",
+      "name": "Conservatory",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": "event",
+      "doors": [
+        "north"
+      ],
+      "hasWindows": false,
+      "isOutdoor": true,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "dusty_hall",
+      "name": "Dusty Hallway",
+      "floors": [
+        "upper",
+        "ground",
+        "basement"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": null,
+      "rulesText": "",
+      "rulebookNotes": ""
+    },
+    {
+      "id": "collapsed_room",
+      "name": "Collapsed Room",
+      "floors": [
+        "upper",
+        "ground"
+      ],
+      "cardType": null,
+      "doors": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ],
+      "hasWindows": false,
+      "isOutdoor": false,
+      "special": "collapse",
+      "rulesText": "You must attempt a Speed roll of 5+ to avoid falling. If you fail the roll, draw a basement tile and put it in play. You fall there and take 1 die of physical damage.",
+      "rulebookNotes": "Only the explorer who first discovers the Collapsed Room needs to make the Speed roll printed on the tile. Thereafter, any explorer entering the room can either ignore the room’s ability or use it intentionally to get to the basement. Falling to the basement doesn’t count as moving a space, but the explorer still takes damage.\nOnly the first explorer to fall to the basement from the Collapsed Room draws and places a basement tile. Put the square “Below Collapsed Room” token on the room where he or she landed. Place the new basement tile adjacent to any basement room already in play. If there are none, place it adjacent to the “Basement Landing”. If all the basement tiles have already been placed, choose one to land in.\nIf the first character to enter the Collapsed Room is a monster, instead of drawing a new tile, choose an existing basement room and put the monster’s token there."
+    }
+  ]
+}

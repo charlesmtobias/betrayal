@@ -1,0 +1,2116 @@
+{
+  "events": [
+    {
+      "id": "drip_drip_drip",
+      "name": "Drip…Drip…Drip…",
+      "type": "event",
+      "flavorText": "A rhythmic sound that needles at your brain.",
+      "rules": "Put the Drip token in this room.\nEach explorer rolls 1 fewer die (minimum of 1) on all trait rolls while in this room.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "drip",
+        "persistent": true,
+        "roomEffect": {
+          "type": "trait_roll_penalty",
+          "amount": 1
+        }
+      }
+    },
+    {
+      "id": "possession",
+      "name": "Possession",
+      "type": "event",
+      "flavorText": "A shadow separates from the wall. As you stand in shock, the shadow surrounds you and chills you to the core.",
+      "rules": "You must choose any one trait and attempt a roll for that trait:\n4+ You resist the shadow’s corruption. Gain 1 in a trait of your choice.\n0-3 The shadow drains your energy. The chosen trait drops to it’s lowest value. (It doesn’t drop to the skull.) If that trait is already on its lowest value, lower a different trait to its lowest value.",
+      "notes": "",
+      "effects": {
+        "type": "player_choice",
+        "prompt": "Choose a trait to roll:",
+        "choices": [
+          "speed",
+          "might",
+          "sanity",
+          "knowledge"
+        ],
+        "choiceLabel": "Roll this trait",
+        "roll": {
+          "stat": "chosen",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "choice",
+                  "amount": 1,
+                  "prompt": "Gain 1 in a trait of your choice"
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "stat_drop_to_lowest",
+                  "stat": "chosen",
+                  "note": "drops to lowest value, not skull"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "secret_passage",
+      "name": "Secret Passage",
+      "type": "event",
+      "flavorText": "A section of the wall slides away. Behind it, a moldy tunnel awaits.",
+      "rules": "Put a Secret Passage token in this room. Roll 3 dice and place the second Secret Passage token in:\n6 Any existing room.\n4-5 Any existing upper floor room.\n2-3 Any existing ground floor room.\n0-1 Any existing basement room.\nYou can then use the Secret Passage, even if you don’t have any movement left.\nMoving from one Secret Passage token to the other counts as moving one space. (The passage itself doesn’t count as a space.)\nOn later turns, any explorer can use the Secret Passage. An explorer can’t end his or her turn in the passage.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "secret_passage",
+        "persistent": true,
+        "roll": {
+          "dice": 3,
+          "thresholds": [
+            {
+              "min": 6,
+              "max": 99,
+              "secondTokenFloor": "any"
+            },
+            {
+              "min": 4,
+              "max": 5,
+              "secondTokenFloor": "upper"
+            },
+            {
+              "min": 2,
+              "max": 3,
+              "secondTokenFloor": "ground"
+            },
+            {
+              "min": 0,
+              "max": 1,
+              "secondTokenFloor": "basement"
+            }
+          ]
+        },
+        "note": "Explorer may immediately use the passage at no movement cost"
+      }
+    },
+    {
+      "id": "footsteps",
+      "name": "Footsteps",
+      "type": "event",
+      "flavorText": "The floorboards slowly creak. Dust Rises. Footprints appear on the dirty floor. And then, as they reach you, they are gone.",
+      "rules": "Roll 1 die. (An explorer in the Chapel rolls 1 additional die on this roll.)\n4 You and the nearest explorer gain 1 Might.\n3 You gain 1 Might, and the nearest explorer loses 1 Sanity.\n2 Lose 1 Sanity.\n1 Lose 1 Speed.\n0 Each explorer loses 1 point from a trait of his or her choice.",
+      "notes": "Game-wide, unless specified otherwise, “closest explorer” has to do with the closest based on legal pathways through doorways, passages, etc. Not based on tile distance alone.",
+      "effects": {
+        "type": "conditional_roll",
+        "roll": {
+          "dice": 1,
+          "bonus_if_room": {
+            "room": "chapel",
+            "bonus_dice": 1
+          }
+        },
+        "thresholds": [
+          {
+            "min": 4,
+            "max": 99,
+            "effects": [
+              {
+                "type": "stat_gain",
+                "stat": "might",
+                "amount": 1,
+                "target": "self"
+              },
+              {
+                "type": "stat_gain",
+                "stat": "might",
+                "amount": 1,
+                "target": "nearest"
+              }
+            ]
+          },
+          {
+            "min": 3,
+            "max": 3,
+            "effects": [
+              {
+                "type": "stat_gain",
+                "stat": "might",
+                "amount": 1,
+                "target": "self"
+              },
+              {
+                "type": "stat_loss",
+                "stat": "sanity",
+                "amount": 1,
+                "target": "nearest"
+              }
+            ]
+          },
+          {
+            "min": 2,
+            "max": 2,
+            "effects": [
+              {
+                "type": "stat_loss",
+                "stat": "sanity",
+                "amount": 1,
+                "target": "self"
+              }
+            ]
+          },
+          {
+            "min": 1,
+            "max": 1,
+            "effects": [
+              {
+                "type": "stat_loss",
+                "stat": "speed",
+                "amount": 1,
+                "target": "self"
+              }
+            ]
+          },
+          {
+            "min": 0,
+            "max": 0,
+            "effects": [
+              {
+                "type": "all_lose_one_chosen",
+                "note": "Each explorer loses 1 from a trait of their choice"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "silence",
+      "name": "Silence",
+      "type": "event",
+      "flavorText": "Underground, everything goes silent. Even the sound of breathing is gone.",
+      "rules": "Each explorer in the basement must attempt a Sanity roll.\n4+ You wait calmly for your hearing to return.\n1-3 You scream a silent scream. Take 1 die of mental damage.\n0 You freak out. Take 2 dice of mental damage.\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "affect_all",
+        "filter": "in_basement",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": []
+            },
+            {
+              "min": 1,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "skeletons",
+      "name": "Skeletons",
+      "type": "event",
+      "flavorText": "Mother and child, still embracing.",
+      "rules": "Put the Skeletons token in this room. Take 1 die of mental damage.\nOnce during an explorer’s turn, that explorer can attempt a Sanity roll to search the Skeletons:\n5+ Draw an item card. Remove the Skeletons token.\n0-4 You dig around, but find nothing. Take 1 die of mental damage.\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "skeletons",
+        "persistent": true,
+        "immediate": [
+          {
+            "type": "damage",
+            "damageType": "mental",
+            "damage_dice": 1
+          }
+        ],
+        "onSearch": {
+          "roll": {
+            "stat": "sanity",
+            "thresholds": [
+              {
+                "min": 5,
+                "max": 99,
+                "effects": [
+                  {
+                    "type": "draw_item"
+                  },
+                  {
+                    "type": "remove_token",
+                    "token": "skeletons"
+                  }
+                ]
+              },
+              {
+                "min": 0,
+                "max": 4,
+                "effects": [
+                  {
+                    "type": "damage",
+                    "damageType": "mental",
+                    "damage_dice": 1
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "the_voice",
+      "name": "The Voice",
+      "type": "event",
+      "flavorText": "“I’m under the floor, buried under the floor…”\nThe voice whispers once, then is gone.",
+      "rules": "You must attempt a Knowledge roll:\n4+ You find something under the floor. Draw an item card.\n0-3 You dig and search for the voice, but to no avail.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "knowledge",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "draw_item"
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hideous_shriek",
+      "name": "Hideous Shriek",
+      "type": "event",
+      "flavorText": "It starts like a whisper, but ends in a soul-rending shriek.",
+      "rules": "Each explorer must attempt a Sanity roll:\n4+ You resist the sound.\n1-3 Take 1 die of mental damage.\n0 Take 2 dice of mental damage.\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "affect_all",
+        "filter": "all",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": []
+            },
+            {
+              "min": 1,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "something_hidden",
+      "name": "Something Hidden",
+      "type": "event",
+      "flavorText": "There’s something odd about this room, but what? It’s tickling the back of your mind.",
+      "rules": "If you want to try to figure out what’s odd, attempt a Knowledge roll:\n4+ A section of wall slides away revealing an alcove. Draw an item card.\n0-3 You can’t figure it out, and that makes you a bit crazy. Lose 1 Sanity.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "optional": true,
+        "roll": {
+          "stat": "knowledge",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "draw_item"
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "whoops",
+      "name": "Whoops!",
+      "type": "event",
+      "flavorText": "You feel a body under your foot. Before you can leap away from it, you’re knocked over. A giggling voice runs away from you.",
+      "rules": "Turn over all your item cards (not your omen cards) and shuffle them. The player to your right randomly discards one of them. Then turn your item cards face up again.",
+      "notes": "",
+      "effects": {
+        "type": "auto",
+        "effects": [
+          {
+            "type": "random_discard_item",
+            "executor": "player_right",
+            "note": "Player to right randomly discards one of your items"
+          }
+        ]
+      }
+    },
+    {
+      "id": "spider",
+      "name": "Spider",
+      "type": "event",
+      "flavorText": "A spider the size of a fist lands on your shoulder…and crawls into your hair.",
+      "rules": "You must attempt a Speed roll to brush it away or a Sanity roll to stand still:\n4+ It’s gone. Gain 1 in the trait you used to attempt this roll.\n1-3 It bites you. Take 1 die of physical damage.\n0 It takes a chunk out of you. Take 2 dice of physical damage.",
+      "notes": "",
+      "effects": {
+        "type": "player_choice",
+        "prompt": "Attempt Speed or Sanity roll to deal with the spider:",
+        "choices": [
+          "speed",
+          "sanity"
+        ],
+        "roll": {
+          "stat": "chosen",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "chosen",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rotten",
+      "name": "Rotten",
+      "type": "event",
+      "flavorText": "The smell in this room, it’s horrible. Smells like death, like blood. A slaughterhouse smell.",
+      "rules": "You must attempt a Sanity roll:\n5+ Troubling odors, nothing more. Gain 1 Sanity.\n2-4 Lose 1 Might.\n1 Lose 1 Might and 1 Speed\n0 You double over with nausea. Lose 1 Might, 1 Speed, 1 Knowledge, and 1 Sanity.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 2,
+              "max": 4,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 1,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "speed",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "speed",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "knowledge",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "the_walls",
+      "name": "The Walls",
+      "type": "event",
+      "flavorText": "This room is warm. Flesh-like walls pulse with a steady heartbeat. Your own heart beats with the rhythm of the house. You are drawn into the walls…and emerge somewhere else.",
+      "rules": "You must draw the next room tile and put it in the house. Put your explorer in that room.",
+      "notes": "",
+      "effects": {
+        "type": "draw_room",
+        "floor": "current",
+        "moveExplorerToNewRoom": true
+      }
+    },
+    {
+      "id": "a_moment_of_hope",
+      "name": "A Moment of Hope",
+      "type": "event",
+      "flavorText": "Something feels strangely right about this room. Something is resisting the evil of the house.",
+      "rules": "Place the Blessing token in this room.\nEach hero rolls 1 additional die (maximum of 8 dice) on all trait rolls while in this room.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "blessing",
+        "persistent": true,
+        "roomEffect": {
+          "type": "trait_roll_bonus",
+          "amount": 1,
+          "appliesTo": "heroes"
+        }
+      }
+    },
+    {
+      "id": "secret_stairs",
+      "name": "Secret Stairs",
+      "type": "event",
+      "flavorText": "A horrible creaking sound echoes around you. You’ve discovered a secret stairwell.",
+      "rules": "Put one Secret Stairs token in this room and a second Secret Stairs token in an existing room on another floor. Moving from one Secret Stairs token to the other counts as moving one space. (The stairs don’t count as a space.)\nYou can follow the stairs right now, even if you don’t have any movement left. If you do follow them this turn, draw an event card in the new room.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "secret_stairs",
+        "persistent": true,
+        "secondTokenFloor": "different",
+        "note": "Explorer may immediately follow stairs at no movement cost; draw event card in new room if used this turn"
+      }
+    },
+    {
+      "id": "revolving_wall",
+      "name": "Revolving Wall",
+      "type": "event",
+      "flavorText": "The wall spins to another place.",
+      "rules": "Place the Wall Switch token on a wall without an exit in this room or a corner of this room. If there isn’t a room on the other side of the Wall Switch, draw room tiles until you find one for this floor, then put it in the house. (If there are no more rooms on this floor, discard this card.) Then put your explorer in that room.\nOnce during an explorer’s turn, if that explorer is in either room, he or she can attempt a Knowledge roll to use the Wall Switch:\n3+ That explorer finds the hidden switch and goes through. This doesn’t count as moving a space.\n0-2 That explorer can’t find the hidden switch and can’t go through.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "wall_switch",
+        "persistent": true,
+        "drawRoomIfNone": true,
+        "moveExplorerToNewRoom": true,
+        "onUse": {
+          "roll": {
+            "stat": "knowledge",
+            "thresholds": [
+              {
+                "min": 3,
+                "max": 99,
+                "effects": [
+                  {
+                    "type": "teleport",
+                    "dest": "other_side"
+                  }
+                ]
+              },
+              {
+                "min": 0,
+                "max": 2,
+                "effects": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "something_slimy",
+      "name": "Something Slimy",
+      "type": "event",
+      "flavorText": "What’s around your ankle? A bug? A tentacle? A dead hand clawing?",
+      "rules": "You must attempt a Speed roll:\n4+ You break free. Gain 1 Speed.\n1-3 Lose 1 Might.\n0 Lose 1 Might and 1 Speed",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "speed",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "speed",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "speed",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "image_in_the_mirror_1",
+      "name": "Image in the Mirror (1)",
+      "type": "event",
+      "flavorText": "-",
+      "rules": "There is an old mirror in this room. Your frightened reflection moves on its own. You realize it is you from another time. Your reflection writes on the mirror: “THIS WILL HELP”. Then it hands you an item through the mirror. Draw an item card.",
+      "notes": "",
+      "effects": {
+        "type": "auto",
+        "effects": [
+          {
+            "type": "draw_item"
+          }
+        ]
+      }
+    },
+    {
+      "id": "locked_safe",
+      "name": "Locked Safe",
+      "type": "event",
+      "flavorText": "Behind a portrait is a wall safe. It is trapped, of course.",
+      "rules": "Put the Safe token in this room.\nOnce during an explorer’s turn, that explorer can attempt a Knowledge roll to open the Safe:\n5+ Draw 2 item cards and remove the Safe token.\n2-4 Take 1 die of physical damage. The Safe won’t open.\n0-1 Take 2 dice of physical damage. The Safe won’t open.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "safe",
+        "persistent": true,
+        "onSearch": {
+          "roll": {
+            "stat": "knowledge",
+            "thresholds": [
+              {
+                "min": 5,
+                "max": 99,
+                "effects": [
+                  {
+                    "type": "draw_item",
+                    "count": 2
+                  },
+                  {
+                    "type": "remove_token",
+                    "token": "safe"
+                  }
+                ]
+              },
+              {
+                "min": 2,
+                "max": 4,
+                "effects": [
+                  {
+                    "type": "damage",
+                    "damageType": "physical",
+                    "damage_dice": 1
+                  }
+                ]
+              },
+              {
+                "min": 0,
+                "max": 1,
+                "effects": [
+                  {
+                    "type": "damage",
+                    "damageType": "physical",
+                    "damage_dice": 2
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "angry_being",
+      "name": "Angry Being",
+      "type": "event",
+      "flavorText": "It emerges from the slime on the wall next to you.",
+      "rules": "You must attempt a Speed roll:\n5+ You get away. Gain 1 Speed.\n2-4 Take 1 die of mental damage.\n0-1 Take 1 die of mental damage and 1 die of physical damage.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "speed",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "speed",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 2,
+              "max": 4,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 1,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                },
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "mystic_slide",
+      "name": "Mystic Slide",
+      "type": "event",
+      "flavorText": "The floor falls from under you.",
+      "rules": "If You’re in the Basement, this event affects the next explorer to your left not in the Basement. Discard this card if all of the explorer are in the Basement.\nPlace the Slide token in this room, then attempt a Might roll to use the Slide.\n5+ You control the Slide. Put yourself in any explored room on any floor below the Slide.\n0-4 Draw tiles from the room stack until you draw a basement room. Place the room tile. (If no basement rooms are in the stack, choose a basement room in play.) You fall to that room and take 1 die of physical damage. If it’s not your turn, don’t draw a card for that room.\nOn later turns, any explorer can attempt this roll to use the Slide.",
+      "notes": "",
+      "effects": {
+        "type": "mystic_slide"
+      }
+    },
+    {
+      "id": "phone_call",
+      "name": "Phone Call",
+      "type": "event",
+      "flavorText": "A phone rings in the room. You feel compelled to answer it.",
+      "rules": "Roll 2 dice. A sweet little granny voice says:\n4 “Tea and cakes! Tea and cakes! You always were my favorite!” Gain 1 Sanity.\n3 “I’m always here for you, Pattycakes. Watching…” Gain 1 Knowledge.\n1-2 “I’m here Sweetums! Give us a kiss!” Take 1 die of mental damage.\n0 “Bad little children must be punished!” Take 2 dice of physical damage.",
+      "notes": "",
+      "effects": {
+        "type": "dice_roll",
+        "dice": 2,
+        "thresholds": [
+          {
+            "min": 4,
+            "max": 99,
+            "effects": [
+              {
+                "type": "stat_gain",
+                "stat": "sanity",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "min": 3,
+            "max": 3,
+            "effects": [
+              {
+                "type": "stat_gain",
+                "stat": "knowledge",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "min": 1,
+            "max": 2,
+            "effects": [
+              {
+                "type": "damage",
+                "damageType": "mental",
+                "damage_dice": 1
+              }
+            ]
+          },
+          {
+            "min": 0,
+            "max": 0,
+            "effects": [
+              {
+                "type": "damage",
+                "damageType": "physical",
+                "damage_dice": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "what_the",
+      "name": "What the…?",
+      "type": "event",
+      "flavorText": "As you look back the way you came, you see…nothing. Just empty fog and mist where a room used to be.",
+      "rules": "Pick up the tile for the room you are in (after setting everything on it aside). Put it somewhere else on the same floor of the house so its door is attached to a different unexplored doorway (and put back everything you set aside). If there isn’t an unexplored doorway on this floor, move the room to a different floor.",
+      "notes": "",
+      "effects": {
+        "type": "auto",
+        "effects": [
+          {
+            "type": "relocate_current_room",
+            "note": "Pick up current tile, move it to a different unexplored doorway same floor (or different floor if none)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "night_view",
+      "name": "Night View",
+      "type": "event",
+      "flavorText": "You see a vision of a ghostly couple walking the grounds, silently strolling in their wedding best.",
+      "rules": "You must attempt a Knowledge roll:\n5+ You recognize the ghosts as former inhabitants of the house. You call their names, and they turn to you, whispering dark secrets of the house. Gain 1 Knowledge.\n0-4 You pull back in horror, unable to watch.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "knowledge",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "knowledge",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 4,
+              "effects": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke",
+      "type": "event",
+      "flavorText": "Smoke billows around you. You cough, wiping away tears.",
+      "rules": "Put the Smoke token in this room. The Smoke blocks line of sight from adjacent rooms. An explorer rolls 2 fewer dice (minimum of 1 die) on all trait rolls while in this room.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "smoke",
+        "persistent": true,
+        "roomEffect": {
+          "type": "trait_roll_penalty",
+          "amount": 2,
+          "blocks_los": true
+        }
+      }
+    },
+    {
+      "id": "groundskeeper",
+      "name": "Groundskeeper",
+      "type": "event",
+      "flavorText": "You turn to see a man in groundskeeper clothing. He raises his shovel and charges. Inches from your face, he disappears, leaving muddy footprints, and nothing more.",
+      "rules": "You must attempt a Knowledge roll. (An explorer in the Garden rolls 2 fewer dice on this roll.)\n4+ You find something in the mud. Draw an item card.\n0-3 The groundskeeper reappears and strikes you in the face with the shovel. The player on your right rolls a Might 4 attack for the Groundskeeper. You defend against this attack as normal, by rolling dice equal to your Might.",
+      "notes": "",
+      "effects": {
+        "type": "conditional_roll",
+        "roll": {
+          "stat": "knowledge",
+          "penalty_if_room": {
+            "room": "gardens",
+            "penalty_dice": 2
+          },
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "draw_item"
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "npc_attack",
+                  "attackStat": "might",
+                  "attackValue": 4,
+                  "executor": "player_right",
+                  "name": "The Groundskeeper"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "jonah_s_turn",
+      "name": "Jonah’s Turn",
+      "type": "event",
+      "flavorText": "Two boys are playing with a wooden top. “Would you like a turn, Jonah?” One asks.\n“No,” says Jonah,” I want all the turns.” Jonah takes the top and hits the other boy in the face. The boy falls. Jonah keeps hitting him as they fade from view.",
+      "rules": "If an explorer has the Puzzle Box, that explorer discards that item and draws a replacement item for it. If this happens, you gain 1 Sanity; otherwise, you take 1 die of mental damage.",
+      "notes": "",
+      "effects": {
+        "type": "conditional",
+        "condition": {
+          "any_player_has_item": "puzzle_box"
+        },
+        "if_true": [
+          {
+            "type": "force_discard_item",
+            "item": "puzzle_box",
+            "then_draw_item": true
+          },
+          {
+            "type": "stat_gain",
+            "stat": "sanity",
+            "amount": 1,
+            "target": "self"
+          }
+        ],
+        "if_false": [
+          {
+            "type": "damage",
+            "damageType": "mental",
+            "damage_dice": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "closet_door",
+      "name": "Closet Door",
+      "type": "event",
+      "flavorText": "That closet door is open…just a crack. There must be something inside.",
+      "rules": "Put the Closet token in this room.\nOnce during an explorer’s turn, that explorer can roll 2 dice to open the Closet:\n4 Draw an item card.\n2-3 Draw an event card.\n0-1 Draw an event card and remove the Closet token.",
+      "notes": "",
+      "effects": {
+        "type": "place_token",
+        "token": "closet",
+        "persistent": true,
+        "onSearch": {
+          "roll": {
+            "dice": 2,
+            "thresholds": [
+              {
+                "min": 4,
+                "max": 99,
+                "effects": [
+                  {
+                    "type": "draw_item"
+                  }
+                ]
+              },
+              {
+                "min": 2,
+                "max": 3,
+                "effects": [
+                  {
+                    "type": "draw_event"
+                  }
+                ]
+              },
+              {
+                "min": 0,
+                "max": 1,
+                "effects": [
+                  {
+                    "type": "draw_event"
+                  },
+                  {
+                    "type": "remove_token",
+                    "token": "closet"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "creepy_crawlies",
+      "name": "Creepy Crawlies",
+      "type": "event",
+      "flavorText": "A thousand bugs spill out on your skin, under your clothes, and in your hair.",
+      "rules": "You must attempt a Sanity roll:\n5+ You blink, and they’re gone. Gain 1 Sanity.\n1-4 Lose 1 Sanity.\n0 Lose 2 Sanity.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 4,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "disquieting_sounds",
+      "name": "Disquieting Sounds",
+      "type": "event",
+      "flavorText": "A baby’s cry, lost and abandoned. A scream. The crack of breaking glass. Then silence.",
+      "rules": "Roll 6 dice. If you roll equal to or more than the number of omens that have been revealed, you gain 1 Sanity. If not, take 1 die of mental damage.",
+      "notes": "",
+      "effects": {
+        "type": "conditional",
+        "roll": {
+          "dice": 6,
+          "compare_to": "omen_count"
+        },
+        "if_gte": [
+          {
+            "type": "stat_gain",
+            "stat": "sanity",
+            "amount": 1
+          }
+        ],
+        "if_lt": [
+          {
+            "type": "damage",
+            "damageType": "mental",
+            "damage_dice": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "webs",
+      "name": "Webs",
+      "type": "event",
+      "flavorText": "Casually, you reach up to brush some webs aside…but they won’t brush away. They cling.",
+      "rules": "You must attempt a Might roll:\n4+ You break free. Gain 1 Might and discard this card.\n0-3 You’re stuck. Keep this card.\nIf you’re stuck, you can’t do anything until you’re freed. Once during an explorer’s turn, any explorer can attempt a Might roll to free you. (You can also attempt this roll.) A 4+ succeeds, but you don’t gain the 1 Might. Anyone failing an attempt can’t move for the rest of that turn. After 3 unsuccessful attempts, you break free automatically on your next turn and take your turn normally.\nWhen you’re free, discard this event.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "might",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "might",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "persistent_debuff",
+                  "debuff": "webs",
+                  "note": "Can't act. Others roll Might 4+ to free. Auto-free after 3 fails."
+                }
+              ]
+            }
+          ]
+        },
+        "keepCard": true
+      }
+    },
+    {
+      "id": "hanged_men",
+      "name": "Hanged Men",
+      "type": "event",
+      "flavorText": "A breeze chills the room. Before you, three men hang from frayed ropes. They stare at you with cold, dead eyes. The trio swing silently, then fade into dust that falls to the ground. You start to choke.",
+      "rules": "You must attempt a roll for each trait:\n2+ that trait is unaffected.\n0-1 Lose 1 from that trait.\nIf you roll 2+ on all 4 rolls, gain 1 additional point in a trait of your choice.",
+      "notes": "",
+      "effects": {
+        "type": "multi_stat_roll",
+        "note": "Roll for each of the 4 traits. Fail any = lose 1. Pass all = gain 1 chosen.",
+        "stats": [
+          "speed",
+          "might",
+          "sanity",
+          "knowledge"
+        ],
+        "threshold": 2,
+        "fail_effect": {
+          "type": "stat_loss",
+          "stat": "rolled_stat",
+          "amount": 1
+        },
+        "all_pass_bonus": {
+          "type": "stat_gain",
+          "stat": "choice",
+          "amount": 1
+        }
+      }
+    },
+    {
+      "id": "burning_man",
+      "name": "Burning Man",
+      "type": "event",
+      "flavorText": "A man on fire runs through the room. His skin bubbles and cracks, falling away from him and leaving a fiery skull that clatters to the ground, bounces, rolls, and disappears.",
+      "rules": "You must attempt a Sanity roll:\n4+ You feel a little hot under the collar, but otherwise fine. Gain 1 Sanity.\n2-3 Out, out, you must get out. Put your explorer in the Entrance Hall.\n0-1 You burst into flames! Take 1 die of physical damage. Then take 1 die of mental damage as you put out the flames.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 2,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "teleport",
+                  "dest": "entrance_hall"
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 1,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                },
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "lights_out",
+      "name": "Lights Out",
+      "type": "event",
+      "flavorText": "Your flashlight goes out. Don’t worry, someone else has batteries.",
+      "rules": "Keep this card. You can only move 1 space each turn until you end your turn in the same room as another explorer. At the end of that turn, discard this card. Then you can move normally again.\nIf you have the Candle or end your turn in the Furnace Room, discard this. card.",
+      "notes": "",
+      "effects": {
+        "type": "persistent_debuff",
+        "debuff": "lights_out",
+        "keepCard": true,
+        "note": "Move max 1 space/turn. Clears when ending turn with another explorer or in Furnace Room, or if carrying Candle."
+      }
+    },
+    {
+      "id": "shrieking_wind",
+      "name": "Shrieking Wind",
+      "type": "event",
+      "flavorText": "The wind picks up, a slow crescendo to a screeching howl.",
+      "rules": "Each explorer in the Gardens, Graveyard, Patio, Tower, on the Balcony, or in a room with an outside-facing window, must attempt a Might roll:\n5+ You keep your footing\n3-4 The wind knocks you down. Take 1 die of physical damage.\n1-2 The wind chills your soul. Take 1 die of mental damage.\n0 The wind knocks you down hard. Take 1 die of physical damage. Put one of your items (if you have one) in the Entrance Hall.\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "affect_all",
+        "filter": {
+          "roomIds": [
+            "gardens",
+            "graveyard",
+            "patio",
+            "tower",
+            "balcony"
+          ],
+          "windows": true
+        },
+        "roll": {
+          "stat": "might",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": []
+            },
+            {
+              "min": 3,
+              "max": 4,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 2,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                },
+                {
+                  "type": "drop_item_to_room",
+                  "dest": "entrance_hall"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "debris",
+      "name": "Debris",
+      "type": "event",
+      "flavorText": "Plaster falls from the walls and ceiling.",
+      "rules": "You must a attempt a Speed roll:\n3+ You dodge the plaster. Gain 1 Speed.\n1-2 You’re buried in debris. Take 1 die of physical damage.\n0 You’re buried in debris. Take 2 dice of physical damage.\nIf you’re buried, keep this card. You can’t do anything until you’re freed. Once during an explorer’s turn, that explorer can attempt a Might roll to free you. (You can also attempt this roll.) A 4+ succeeds. After 3 unsuccessful attempts, you break free automatically on your next turn and take your turn normal.\nDiscard this card when you’re free.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "speed",
+          "thresholds": [
+            {
+              "min": 3,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "speed",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 1,
+              "max": 2,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 2
+                }
+              ]
+            }
+          ]
+        },
+        "on_fail_1_2": {
+          "type": "persistent_debuff",
+          "debuff": "debris",
+          "keepCard": true,
+          "note": "Can't act. Others roll Might 4+ to free. Auto-free after 3 fails."
+        }
+      }
+    },
+    {
+      "id": "it_is_meant_to_be",
+      "name": "It Is Meant to Be",
+      "type": "event",
+      "flavorText": "You collapse to the floor, visions of future events pouring through your head.",
+      "rules": "Choose one of these 2 options:\nYou can look at the top 3 tiles or cards of any one stack. If you do, rearrange those 3 tiles or cards in any order and put them back on top. Do not tell anyone the results.\nYou can choose instead to roll 4 dice and write down the result. For one future die roll of your choice that you attempt, you can use that number instead of rolling. If that number is higher than the maximum possible result, use the maximum possible result instead.",
+      "notes": "",
+      "effects": {
+        "type": "player_choice",
+        "prompt": "Choose an option:",
+        "choices": [
+          {
+            "id": "peek",
+            "label": "Look at top 3 tiles or cards of any stack, rearrange them"
+          },
+          {
+            "id": "save_roll",
+            "label": "Roll 4 dice and save the result for one future roll"
+          }
+        ]
+      }
+    },
+    {
+      "id": "the_lost_one",
+      "name": "The Lost One",
+      "type": "event",
+      "flavorText": "A woman wearing a Civil War dress beckons to you. You fall into a trance.",
+      "rules": "You must attempt a Knowledge roll. If the result is 5 or more, you break out of your trance and gain 1 Knowledge; otherwise, roll 3 dice to see where the Lost One leads you:\n6 Put your explorer in the Entrance Hall.\n4-5 Put your explorer in the Upper Landing.\n2-3 Draw room tiles until you find an upper floor room. Place the tile and move your explorer to this space.\n0-1 Draw room tiles until you find a basement room. Place the tile and move your explorer to this space.\nIf this card requires you to draw a room tile for a specific floor, put that tile in the house, and put your explorer there. If you reach the end of the stack without drawing a room for the floor you rolled, put your explorer in the Entrance Hall instead.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "knowledge",
+          "thresholds": [
+            {
+              "min": 5,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "knowledge",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 4,
+              "effects": [
+                {
+                  "type": "dice_teleport",
+                  "dice": 3,
+                  "thresholds": [
+                    {
+                      "min": 6,
+                      "max": 99,
+                      "dest": "entrance_hall"
+                    },
+                    {
+                      "min": 4,
+                      "max": 5,
+                      "dest": "upper_landing"
+                    },
+                    {
+                      "min": 2,
+                      "max": 3,
+                      "dest": "draw_upper_room"
+                    },
+                    {
+                      "min": 0,
+                      "max": 1,
+                      "dest": "draw_basement_room"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "image_in_the_mirror_2",
+      "name": "Image in the Mirror (2)",
+      "type": "event",
+      "flavorText": "-",
+      "rules": "If you don’t have any item cards, this event affects the next explorer to your left with an item card. Discard this card if no explorer has an item card.\nThere is an old mirror in this room. Your frightened reflection moves on its own. You realize it is you from another time. You need to help your reflection, so you write on the mirror: “THIS WILL HELP”. You hand an item through the mirror.\nChoose one of your item cards (not an omen card) and put it on the stack. Then shuffle that stack. Gain 1 Knowledge.",
+      "notes": "",
+      "effects": {
+        "type": "conditional",
+        "condition": {
+          "active_player_has_items": true,
+          "else_target": "next_left_with_items"
+        },
+        "effects": [
+          {
+            "type": "discard_item_player_choice",
+            "then": {
+              "type": "stat_gain",
+              "stat": "knowledge",
+              "amount": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "mists_from_the_walls",
+      "name": "Mists from the Walls",
+      "type": "event",
+      "flavorText": "Mists pour out from the walls. There are faces in the mist, human and…inhuman.",
+      "rules": "Each explorer in the basement must attempt a Sanity roll:\n4+ The faces are tricks of light and shadow. All is well.\n1-3 Take 1 die of mental damage (and 1 additional die of damage if that explorer is in a room with an event symbol).\n0 Take 1 die of mental damage (and 2 additional dice of damage if that explorer is in a room with an event symbol).\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "affect_all",
+        "filter": "in_basement",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": []
+            },
+            {
+              "min": 1,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1,
+                  "bonus_if_event_room": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 0,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "mental",
+                  "damage_dice": 1,
+                  "bonus_if_event_room": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "the_beckoning",
+      "name": "The Beckoning",
+      "type": "event",
+      "flavorText": "Outside. You must get outside. Fly to freedom.",
+      "rules": "Each explorer in the Gardens, Graveyard, Tower, on the Balcony, or a in a room with an outside-facing window must attempt a Sanity roll:\n3+ You back away from the ledge.\n0-2 You jump to the Patio. (If it isn’t in the house, search the room stack for it, put it in the house, and shuffle that stack.) Put your explorer there and take 1 die of physical damage.\nEach result affects only the explorer making that roll.",
+      "notes": "",
+      "effects": {
+        "type": "affect_all",
+        "filter": {
+          "roomIds": [
+            "gardens",
+            "graveyard",
+            "tower",
+            "balcony"
+          ],
+          "windows": true
+        },
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 3,
+              "max": 99,
+              "effects": []
+            },
+            {
+              "min": 0,
+              "max": 2,
+              "effects": [
+                {
+                  "type": "teleport",
+                  "dest": "patio",
+                  "draw_if_missing": true
+                },
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "damage_dice": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bloody_vision",
+      "name": "Bloody Vision",
+      "type": "event",
+      "flavorText": "The walls of this room are damp with blood. The blood drips from the ceiling, down the walls, over the furniture, and onto your shoes. In a blink, it is gone.",
+      "rules": "You must attempt a Sanity roll:\n4+ You steel yourself. Gain 1 Sanity.\n2-3 Lose 1 Sanity.\n0-1 If an explorer or monster is in your room or an adjacent one, you must attack it (if you can). Choose the explorer with the lowest Might, if possible.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 2,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 1,
+              "effects": [
+                {
+                  "type": "forced_attack",
+                  "target": "lowest_might_in_or_adjacent",
+                  "note": "Must attack if opponent in room or adjacent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "funeral",
+      "name": "Funeral",
+      "type": "event",
+      "flavorText": "You see an open coffin. You’re inside it.",
+      "rules": "You must attempt a Sanity roll:\n4+ You blink, and its gone. Gain 1 Sanity.\n2-3 The vision disturbs you. Lose 1 Sanity.\n0-1 You’re really in that coffin. Lose 1 Sanity and 1 Might as you dig yourself out. If the Graveyard or the Crypt has been found, put your explorer in one of these rooms (you choose which one).",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "sanity",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 2,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 1,
+              "effects": [
+                {
+                  "type": "stat_loss",
+                  "stat": "sanity",
+                  "amount": 1
+                },
+                {
+                  "type": "stat_loss",
+                  "stat": "might",
+                  "amount": 1
+                },
+                {
+                  "type": "teleport",
+                  "dest": "graveyard_or_crypt",
+                  "playerChooses": true,
+                  "condition": "if_placed"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "grave_dirt",
+      "name": "Grave Dirt",
+      "type": "event",
+      "flavorText": "This room is covered in a thick layer of dirt. You cough as it gets on your skin and in your lungs.",
+      "rules": "You must attempt a Might roll:\n4+ You shake it off. Gain 1 Might.\n0-3 Something is wrong. Keep this card. Take 1 point of physical damage at the start of each of your turns. Discard this card if an item card increases one of your traits or if you end your turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio, or Tower.",
+      "notes": "",
+      "effects": {
+        "type": "stat_roll",
+        "roll": {
+          "stat": "might",
+          "thresholds": [
+            {
+              "min": 4,
+              "max": 99,
+              "effects": [
+                {
+                  "type": "stat_gain",
+                  "stat": "might",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "min": 0,
+              "max": 3,
+              "effects": [
+                {
+                  "type": "damage",
+                  "damageType": "physical",
+                  "amount": 1
+                },
+                {
+                  "type": "persistent_debuff",
+                  "debuff": "grave_dirt",
+                  "keepCard": true,
+                  "clearConditions": [
+                    "item_raises_trait",
+                    "end_turn_in_outdoor_or_gym_larder_balcony"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "creepy_puppet",
+      "name": "Creepy Puppet",
+      "type": "event",
+      "flavorText": "You see one of those dolls that give you the willies. It jumps at you with a tiny spear.",
+      "rules": "The player on your right rolls a Might 4 attack for the Creepy Puppet. You defend against this attack as normal, by rolling dice equal to your Might.\nIf you take any damage from this attack, the explorer with the Spear gains 2 Might (unless you have the Spear).",
+      "notes": "",
+      "effects": {
+        "type": "npc_attack",
+        "attackStat": "might",
+        "attackValue": 4,
+        "executor": "player_right",
+        "on_damage": [
+          {
+            "type": "stat_gain",
+            "stat": "might",
+            "amount": 2,
+            "target": "spear_holder",
+            "note": "Explorer with Spear gains 2 Might (unless active player has Spear)"
+          }
+        ],
+        "name": "The Creepy Puppet"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "salts",
+      "name": "Smelling Salts",
+      "type": "item",
+      "flavorText": "Whew, that's a lungful",
+      "rules": "If you or another living explorer's Knowledge is below its starting value, raise that trait to its starting value by using the Smelling Salts. Discard this item as you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "sacrificial_dagger",
+      "name": "Sacrificial Dagger",
+      "type": "item",
+      "flavorText": "WEAPON — A twisted shard of iron covered in mysterious symbols and stained with blood",
+      "rules": "When making a Might attack with this weapon, you roll 3 extra dice (maximum of 8 dice), but you must make a Knowledge roll first:\n6+ No effect\n3-5 Lose 1 from a mental trait\n0-2 The dagger twists in your hand! Take 2 dice of physical damage. You can't attack this turn.\nYou can't use another weapon while you're using this one.",
+      "isWeapon": true,
+      "tradeable": true
+    },
+    {
+      "id": "blood_dagger",
+      "name": "Blood Dagger",
+      "type": "item",
+      "flavorText": "WEAPON — A nasty weapon. Needles and tubes extend from the handle…and plunge right into your veins.",
+      "rules": "You roll 3 additional dice (maximum of 8 dice) when making a Might attack with this weapon. If you do, lose 1 Speed.\nYou can't use another weapon while you're using this one.\nThis item can't be traded or dropped. If it's stolen, take 2 dice of physical damage.",
+      "isWeapon": true,
+      "tradeable": false
+    },
+    {
+      "id": "amulet",
+      "name": "Amulet of the Ages",
+      "type": "item",
+      "flavorText": "Ancient silver and inlaid gems, inscribed with blessings.",
+      "rules": "Gain 1 Might, 1 Speed, 1 Knowledge, and 1 Sanity now.\nLose 3 Might, 3 Speed, 3 Knowledge, and 3 Sanity if you lose the Amulet.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "dark_dice",
+      "name": "Dark Dice",
+      "type": "item",
+      "flavorText": "Are you feeling lucky?",
+      "rules": "Once per turn, you can roll 3 dice:\n6 Move to the location of any explorer not revealed as a traitor\n5 Move one other explorer in the same room into an adjacent room\n4 Gain 1 in a physical trait\n3 Immediately move into an adjacent room (no movement cost)\n2 Gain 1 in a mental trait\n1 Draw an event card\n0 Reduce all of your traits to the lowest value above the skull symbol. Discard the Dark Dice.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "candle",
+      "name": "Candle",
+      "type": "item",
+      "flavorText": "It makes the shadows move - at least, you hope it's doing that.",
+      "rules": "If you draw an event card, roll 1 additional die (maximum of 8 dice) for that event's trait rolls.\nIf you have the Bell, Book, and Candle, gain 2 in each trait. The first time you lose one of those 3 items later in the game, lose 2 from each trait.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "adrenaline",
+      "name": "Adrenaline Shot",
+      "type": "item",
+      "flavorText": "A syringe containing a strange fluorescent liquid.",
+      "rules": "Before you attempt a trait roll, you can use this item to add 4 to the result of that roll.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "rabbits_foot",
+      "name": "Rabbit's Foot",
+      "type": "item",
+      "flavorText": "Not so lucky for the rabbit.",
+      "rules": "Once during your turn, you can preroll 1 die. You must keep the second roll.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "healing_salve",
+      "name": "Healing Salve",
+      "type": "item",
+      "flavorText": "A sticky paste in a shallow bowl.",
+      "rules": "You can apply the Healing Salve to yourself or to another living explorer in the same room. If that explorer's Might or Speed is below its starting value, raise one or both traits to its starting value.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "bell",
+      "name": "Bell",
+      "type": "item",
+      "flavorText": "A brass bell that makes a resonant clang.",
+      "rules": "Gain 1 Sanity now.\nLose 1 Sanity if you lose the Bell.\nOnce during your turn after the haunt is revealed, you can attempt a Sanity roll to use the Bell:\n5+ Move any number of unimpeded heroes 1 space closer to you.\n0-4 The traitor can move any number of monsters 1 space closer to you. If there is no traitor, all monsters move 1 space closer to you.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "revolver",
+      "name": "Revolver",
+      "type": "item",
+      "flavorText": "WEAPON — An old, potent-looking weapon.",
+      "rules": "You can use the Revolver to attack with Speed instead of Might. (Your opponent then defends with Speed and takes physical damage.)\nRoll 1 additional die on your Speed attack roll (maximum of 8 dice).\nWith the Revolver, you can attack anyone in the same room or within line of sight (through an uninterrupted straight line of doors). If you attack someone in another room and lose, you don't take damage.\nYou can't use another weapon while you're using this one.",
+      "isWeapon": true,
+      "tradeable": true
+    },
+    {
+      "id": "gloves",
+      "name": "Pickpocket's Gloves",
+      "type": "item",
+      "flavorText": "Helping yourself has never seemed so easy.",
+      "rules": "When you are in the same room as another explorer, you can discard this item to take any item that explorer is carrying.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "angel_feather",
+      "name": "Angel Feather",
+      "type": "item",
+      "flavorText": "A perfect feather fluttering in your hand.",
+      "rules": "When you attempt a roll of any kind, you can call out a number from 0 to 8. Use that number instead of rolling the dice.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "lucky_stone",
+      "name": "Lucky Stone",
+      "type": "item",
+      "flavorText": "A smooth, ordinary-looking rock. You sense it will bring you good fortune.",
+      "rules": "After you attempt a roll of any kind, you can rub the stone once to preroll any number of those dice.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "armor",
+      "name": "Armor",
+      "type": "item",
+      "flavorText": "It's just prop armor from a Renaissance fair, but it's still metal.",
+      "rules": "Any time (not just once per turn) you take physical damage, take 1 less point of damage.\nThis item can't be stolen.",
+      "isWeapon": false,
+      "tradeable": true,
+      "notes": "Can't be stolen"
+    },
+    {
+      "id": "idol",
+      "name": "Idol",
+      "type": "item",
+      "flavorText": "Perhaps it's chosen you for some greater purpose. Like human sacrifice.",
+      "rules": "Once per turn, you can rub the Idol before making any trait, combat, or event roll to add 2 dice to the roll (to a maximum of 8 dice). Each time you do, lose 1 Sanity.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "puzzle_box",
+      "name": "Puzzle Box",
+      "type": "item",
+      "flavorText": "There must be a way to open it.",
+      "rules": "Once during your turn, you can attempt a Knowledge roll to open the box:\n6+ You open the box. Draw 2 item cards and discard the Puzzle Box.\n0-5 You just can't get it open.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "medical_kit",
+      "name": "Medical Kit",
+      "type": "item",
+      "flavorText": "A doctor's bag, depleted in some critical resources.",
+      "rules": "Once during your turn, you can attempt a Knowledge roll to heal yourself or another explorer in the same room:\n8+ Gain up to 3 points of physical traits.\n6-7 Gain up to 2 points of physical traits.\n4-5 Gain 1 point in a physical trait.\n0-3 Nothing happens.\nYou can't raise a trait above its starting value with the Medical Kit.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "axe",
+      "name": "Axe",
+      "type": "item",
+      "flavorText": "WEAPON — Very sharp.",
+      "rules": "You roll 1 additional die (maximum of 8 dice) when making a Might attack with this weapon.\nYou can't use another weapon while you're using this one.",
+      "isWeapon": true,
+      "tradeable": true
+    },
+    {
+      "id": "music_box",
+      "name": "Music Box",
+      "type": "item",
+      "flavorText": "A hand-crafted antique. It plays a haunting melody that gets stuck in your head.",
+      "rules": "Once per turn, you can open or close the music box.\nWhile the Music Box is open, any explorer or monster with a Sanity trait that enters or starts its turn in the same room must make a Sanity roll of 4+. If the roll fails, the explorer or monster ends its turn as it is mesmerized by the music.\nIf an explorer or monster carrying the Music Box is mesmerized, it drops the Music Box. If the Music Box is open when it is dropped, it remains open.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "bottle",
+      "name": "Bottle",
+      "type": "item",
+      "flavorText": "An opaque vial containing a black liquid.",
+      "rules": "Once during your turn after the haunt is revealed, you can roll 3 dice and drink from the Bottle:\n6 Choose a room and put your explorer there.\n5 Gain 2 Might and 2 Speed.\n4 Gain 2 Knowledge and 2 Sanity.\n3 Gain 1 Knowledge and lose 1 Might.\n2 Lose 2 Knowledge and 2 Sanity.\n1 Lose 2 Might and 2 Speed.\n0 Lose 2 from each trait.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    },
+    {
+      "id": "dynamite",
+      "name": "Dynamite",
+      "type": "item",
+      "flavorText": "The fuse isn't lit…yet.",
+      "rules": "Instead of attacking, you can throw the Dynamite through a connecting door into an adjacent room. Each explorer and monster with Might and Speed traits in that room must attempt a Speed roll:\n5+ Take no damage from Dynamite.\n0-4 Take 4 points of physical damage.\nDiscard this item after you use it.",
+      "isWeapon": false,
+      "tradeable": true
+    }
+  ],
+  "omens": [
+    {
+      "id": "omen_bite",
+      "name": "Bite",
+      "type": "omen",
+      "flavorText": "A growl, the scent of death. Pain. Darkness. Gone.",
+      "rules": "When you draw this card, something bites you. The player on your right rolls a Might 4 attack against you for the mysterious something (before it runs away into the darkness). You defend against this attack as normal, by rolling dice equal to your Might.\nThis omen can't be dropped, traded, or stolen.\nMake a haunt roll now.",
+      "tradeable": false,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_book",
+      "name": "Book",
+      "type": "omen",
+      "flavorText": "A diary or lab notes? Ancient script or modern ravings?",
+      "rules": "Gain 2 Knowledge now.\nLose 2 Knowledge if you lose the Book.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_medallion",
+      "name": "Medallion",
+      "type": "omen",
+      "flavorText": "A medallion inscribed with a pentagram.",
+      "rules": "You are immune to the effects of the Pentagram Chamber, Crypt, and Graveyard.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_crystal_ball",
+      "name": "Crystal Ball",
+      "type": "omen",
+      "flavorText": "Hazy images appear in the glass.",
+      "rules": "Once during your turn after the haunt is revealed, you can attempt a Knowledge roll to peer into the Crystal Ball:\n4+ You see the truth. Search the item or event stack for a card of your choice. Shuffle that stack. Then place that card on top.\n1-3 You avert your eyes. Lose 1 Sanity.\n0 You stare into Hell. Lose 2 Sanity.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_dog",
+      "name": "Dog",
+      "type": "omen",
+      "flavorText": "COMPANION — This mangy dog seems friendly. At least you hope it is.",
+      "rules": "Gain 1 Might and 1 Sanity now.\nLose 1 Might and 1 Sanity if you lose custody of the Dog.\nTake a small monster token to represent the Dog. Put it in your room. Once during your turn, the Dog can move to any explored room up to 6 spaces away, using doors and stairs, and then return. It can pick up, carry, and/or drop 1 item before it returns.\nThe Dog isn't slowed by opponents. It can't use one-way passages or rooms that require a roll. It can't carry items that slow movement.\nThis omen can't be dropped, traded, or stolen.\nMake a haunt roll now.",
+      "tradeable": false,
+      "isCompanion": true
+    },
+    {
+      "id": "omen_girl",
+      "name": "Girl",
+      "type": "omen",
+      "flavorText": "COMPANION — A girl. Trapped. Alone. You free her!",
+      "rules": "Gain 1 Sanity and 1 Knowledge now.\nLose 1 Sanity and 1 Knowledge if you lose custody of the Girl.\nThis omen can't be dropped, traded, or stolen.\nMake a haunt roll now.",
+      "tradeable": false,
+      "isCompanion": true
+    },
+    {
+      "id": "omen_holy_symbol",
+      "name": "Holy Symbol",
+      "type": "omen",
+      "flavorText": "A symbol of calm in an unsettling world.",
+      "rules": "Gain 2 Sanity now.\nLose 2 Sanity if you lose the Holy Symbol.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_spirit_board",
+      "name": "Spirit Board",
+      "type": "omen",
+      "flavorText": "A board with letters and numbers to call the dead.",
+      "rules": "Before you move during your turn, you can look at the top tile of the room stack.\nIf you use the Spirit Board after the haunt has been revealed, the traitor can move any number of monsters 1 space closer to you. If there is no traitor, all monsters move 1 space closer to you.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_madman",
+      "name": "Madman",
+      "type": "omen",
+      "flavorText": "COMPANION — A raving, frothing madman.",
+      "rules": "Gain 2 Might and lose 1 Sanity now.\nLose 2 Might and gain 1 Sanity if you lose custody of the Madman.\nThis omen can't be dropped, traded, or stolen.\nMake a haunt roll now.",
+      "tradeable": false,
+      "isCompanion": true
+    },
+    {
+      "id": "omen_mask",
+      "name": "Mask",
+      "type": "omen",
+      "flavorText": "A somber mask to hide your intentions.",
+      "rules": "Once during your turn, you can attempt a Sanity roll to use the Mask:\n4+ You can put on or take off the Mask. If you put on the Mask, gain 2 Knowledge and lose 2 Sanity. If you take off the Mask, gain 2 Sanity and lose 2 Knowledge.\n0-3 You can't use the Mask this turn.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_ring",
+      "name": "Ring",
+      "type": "omen",
+      "flavorText": "A battered ring with an incomprehensible inscription.",
+      "rules": "If you attack an opponent that has a Sanity trait, you can attack with Sanity instead of Might. (Your opponent then defends with Sanity, and damage is mental instead of physical.)\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_skull",
+      "name": "Skull",
+      "type": "omen",
+      "flavorText": "A skull, cracked and missing teeth.",
+      "rules": "If you take mental damage, you can take all of it as physical damage instead.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false
+    },
+    {
+      "id": "omen_spear",
+      "name": "Spear",
+      "type": "omen",
+      "flavorText": "WEAPON — A weapon pulsing with power.",
+      "rules": "You roll 2 additional dice (maximum of 8 dice) when making a Might attack with this weapon.\nYou can't use another weapon while you're using this one.\nMake a haunt roll now.",
+      "tradeable": true,
+      "isCompanion": false,
+      "isWeapon": true
+    }
+  ]
+}

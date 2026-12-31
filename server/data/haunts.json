@@ -1,0 +1,751 @@
+{
+  "haunts": [
+    {
+      "scenario": 1,
+      "title": "The Mummy Walks",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you banish the Mummy back to the land of the dead before it marries the Girl. A hero must speak the Mummy’s true name from the Book to banish it. You must follow these steps, in order, to do this. Each hero can attempt only one step each turn. 1. Attempt a Knowledge roll of 6+ to discover the"
+      },
+      "traitor": {
+        "winCondition": "the Mummy has custody of the Girl, is carrying the Ring or the Holy Symbol, and returns with them to the room with the Sarcophagus. You also win when all the heroes are dead. If neither the Ring nor the Holy Symbol is in play the next time you discover a room with an omen symbol , search throu"
+      }
+    },
+    {
+      "scenario": 2,
+      "title": "The Séance",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you either defeat the Ghost after the traitor takes control of it, or you bury the Ghost’s bones after you summon it"
+      },
+      "traitor": {
+        "winCondition": "♦ If the Mystic Elevator’s roll would take it to a . . . all the heroes are dead, regardless of who summons the Ghost first. floor where there are no uncollapsed rooms with open doorways, then it does not move. ♦ Only the Ghost can move through collapsed How to Summon the Ghost rooms. The Ghost can"
+      }
+    },
+    {
+      "scenario": 3,
+      "title": "Frog-Leg Stew",
+      "traitorDefinition": "Lowest Knowledge (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you kill the Witch"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are either dead or turned into Frogs. ♦ Breath of Dragon: The Witch can cast this spell on any explorer within her line of sight (an uninterrupted straight line of doors) or in the same room. It inflicts 2 dice of physical damage, which cannot be resisted or reduced. You Must Do"
+      }
+    },
+    {
+      "scenario": 4,
+      "title": "The Web of Destiny",
+      "traitorDefinition": "Highest Might (except haunt revealer)",
+      "heroes": {
+        "winCondition": "the trapped explorer has been freed, the eggs have been destroyed, and at least one hero exits the house. 4"
+      },
+      "traitor": {
+        "winCondition": "either the Spider’s eggs hatch (on turn 9) or all the heroes are dead. You Must Do This . . . . . . at the end of each of your turns. Advance the Turn/Damage track to the next number. HAUNT 4 300_26633000_002_EN_Traitor.indd 7 4/22/10 5:14 PM"
+      }
+    },
+    {
+      "scenario": 5,
+      "title": "I Was a Teenage Lycanthrope",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "all of the Werewolves are dead. You do not need to kill the Dog to win"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are either dead or have changed into Werewolves. You Must Do This . . . ♦ None of a Werewolf’s traits can be reduced to the skull symbol unless it is attacked with a special item described in the Secrets of Survival booklet. All damage that it takes from any other source is halv"
+      }
+    },
+    {
+      "scenario": 6,
+      "title": "The Floating Eye",
+      "traitorDefinition": "Lowest Sanity",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are either dead or on the Spaceship. ♦ Aliens are immune to Speed attacks (such as those using the Revolver or Dynamite). ♦ Aliens that are stunned can still maintain control of any heroes they have defeated in Sanity combat"
+      }
+    },
+    {
+      "scenario": 7,
+      "title": "Carnivorous Ivy",
+      "traitorDefinition": "Father Rhinehardt (Gardening) or highest Sanity",
+      "heroes": {
+        "winCondition": "you use the Plant Spray to kill a number of Creepers equal to the number of players. • • You can automatically kill a Creeper by taking the Plant Spray into a room with a Root or Tip token and using it instead of making an attack that turn. (You have enough Plant Spray to attack all the Creepe"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead or the special item they’ve made has been destroyed"
+      }
+    },
+    {
+      "scenario": 8,
+      "title": "Wail of the Banshee",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "Banshee’s Move Put the Banshee in any room up to 8 tiles away. It does not pass through any other rooms this turn. 1 Choose which room the Banshee moves into first. For the rest of its movement this turn, it always turns left, if possible. 2 Choose which room the Banshee moves into first. For the re"
+      }
+    },
+    {
+      "scenario": 9,
+      "title": "The Dance of Death",
+      "traitorDefinition": "None — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "Special Attack Rules • Set aside a number of triangular Sanity Roll tokens equal to the number of players"
+      },
+      "traitor": {
+        "winCondition": "the Holy Symbol has been destroyed. To destroy the Holy Symbol, first steal it from whichever hero has it. (See “Special Attack Rules” below.) Then end your turn in the Chasm, Furnace Room, or Underground Lake to cast the Holy Symbol to its doom. Dance until your feet go numb. Each turn, you m"
+      }
+    },
+    {
+      "scenario": 10,
+      "title": "Family Gathering",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you trap all of the Zombies. • Zombies don’t move very fast, and a Zombie always moves toward the closest hero that it can see. You can trap the Zombies in the Master Bedroom, Chapel, Conservatory, Game Room, Library, and Attic. If a Zombie enters or starts a turn in one of those rooms, it mus"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Speed 3 Might 5 Sanity 5 The Madman can take 5 points of physical damage before he is killed. Use the plastic clip on the Turn/Damage track to keep track of this. Whatever damage he takes has no effect on his traits"
+      }
+    },
+    {
+      "scenario": 11,
+      "title": "Let Them In",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you banish all the Specters, either through an exorcism or by defeating each of them individually with Sanity attacks (using the Ring card). You can make Sanity attacks against a Specter if you have the Ring. If you defeat it, it’s banished. If you defeat a Specter when it attacks you, the Spe"
+      },
+      "traitor": {
+        "winCondition": "Special Attack Rules . . . all the heroes are dead. ♦ Specters can attack and be attacked only with Sanity attacks. How To Let the Specters In ♦ You must open windows and the front door (in the Entrance Hall) to let the Specters in. Both you and the Madman can do this. Opening a window or the front"
+      }
+    },
+    {
+      "scenario": 12,
+      "title": "Fleshwalkers",
+      "traitorDefinition": "None — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "your hero is alive and all of the Evil Twins are dead. The Evil Twins Must Do This . . . . . . after the haunt revealer’s turn. They act on the monster turn. An Evil Twin always rolls for movement as a monster and moves toward its matching hero by the shortest possible route. If an Evil Twin e"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 13,
+      "title": "Perchance to Dream",
+      "traitorDefinition": "Lowest Sanity (except haunt revealer)",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "a number of Nightmares escape equal to the number of escape rooms in the house when the haunt was revealed. When this happens, show the heroes the number you’ve written down. How Nightmares Escape ♦ A Nightmare in an escape room escapes from the house by using 1 space of movement. ♦ Once a Nig"
+      }
+    },
+    {
+      "scenario": 14,
+      "title": "The Stars Are Right",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you desecrate the pentagram before the god is summoned. 14"
+      },
+      "traitor": {
+        "winCondition": "Cultists Speed 4 Might 4 Sanity 4 . . . either all the heroes are dead or you summon your god. Special Attack Rules"
+      }
+    },
+    {
+      "scenario": 15,
+      "title": "Here There Be Dragons",
+      "traitorDefinition": "Lowest Speed (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you slay the dragon. Spear: The Spear is particularly good against the Dragon. In addition to the Spear’s Might bonus, when you are attacking or defending against the Dragon with a Might attack, add 4 to the result of your roll. Special Attack Rules"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 16,
+      "title": "The Phantom's Embrace",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 17,
+      "title": "A Breath of Wind",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Helping the Poltergeist You can help the Poltergeist by attacking your fellow explorers or by finding or stealing items for the Poltergeist. and cannot be harmed by the Revolver. If the Dynamite explodes in the room with the Poltergeist, the Poltergeist drops all items"
+      }
+    },
+    {
+      "scenario": 18,
+      "title": "United We Stand",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "you kill at least two of the heroes to absorb them and gain strength, then escape through the front door. Alternatively, you win if all but one of the heroes are dead (no one will believe his or her wild story). Special Movement Rule Roll a number of dice equal to your Speed to determine your"
+      }
+    },
+    {
+      "scenario": 19,
+      "title": "A Friend for the Ages",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "you break the portrait’s spell by repainting it, or the traitor is dead"
+      },
+      "traitor": {
+        "winCondition": "you destroy at least three Paint tokens, or all the heroes are dead. Destroying Paint Tokens The last of them struggle in desperation, but you know they cannot harm you. Your portrait still protects you, as you have protected it. Eventually, they all break against your limitless vitality. You"
+      }
+    },
+    {
+      "scenario": 20,
+      "title": "Ghost Bride",
+      "traitorDefinition": "Vivian Lopez (Old Movies) or left of haunt revealer",
+      "heroes": {
+        "winCondition": "you find the wedding ring (the Ring card) and the body of the real groom (the Corpse token), then present them to the Ghost Bride in the Chapel before she marries your friend"
+      },
+      "traitor": {
+        "winCondition": "you get the Ghost Bride to marry her chosen groom. ghost under your control. He drops all items, including the Ring. the Chapel. This starts the wedding. ♦ At the end of each of your turns, advance the Turn/Damage track to the next number, beginning with 1. The wedding will be complete on Turn"
+      }
+    },
+    {
+      "scenario": 21,
+      "title": "House of the Living Dead",
+      "traitorDefinition": "Oldest explorer (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you destroy either the Zombie Lord or all the Zombies. • • You can damage the Zombie Lord only if you are carrying the Medallion. The Medallion holder does not need to use a weapon to damage the Zombie Lord, but any weapon he or she wields can damage it normally"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Zombies Speed 2 Might 5 Sanity 2 Special Zombie Attack Rules ♦ Defeating a Zombie with a weapon that requires a Might attack kills it. Dynamite can also kill Zombies. Any other attack stuns a Zombie as normal. ♦ If a hero dies, he or she becomes a Zombie (and then has"
+      }
+    },
+    {
+      "scenario": 22,
+      "title": "The Abyss Gazes Back",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "you successfully perform an exorcism to keep the house from collapsing. How To Perform the Exorcism You must perform an exorcism to keep the house from being sucked into the Abyss. This requires a number of successful exorcism rolls equal to the number of players. Each roll requires a specific"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. You Must Do This On Your Turn ♦ At the end of your first turn, the house begins collapsing into the Abyss. The first room to collapse must be the basement room tile where the Abyss starts. To collapse a room, turn the room tile over so its back is showing. ♦ You still"
+      }
+    },
+    {
+      "scenario": 23,
+      "title": "Tentacled Horror",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "you destroy the creature"
+      },
+      "traitor": {
+        "winCondition": "turn in the room with its matching Arm, that hero is eaten and killed. Remove that Tentacle (Arm and Sucker) from the game. ♦ If a Sucker is defeated by any attack during a . . . all the heroes are dead. You Must Do This . . . . . . at the end of each of your turns. Advance the Turn/Damage track to"
+      }
+    },
+    {
+      "scenario": 24,
+      "title": "Fly Away Home",
+      "traitorDefinition": "Brandon Jaspers (Camping) or lowest Speed",
+      "heroes": {
+        "winCondition": "you drive away the Bats by making appropriate noises with the pipe organ (in the Organ Room), and then kill any Bats that are attached to explorers"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Each Hero Must Do This . . . . . . at the beginning of his or her turn. That hero takes 1 point of physical damage for each Bat token on his or her character card. Special Attack Rules ♦ Bats don’t attack normally. Instead, roll 1 die for each Bat attacking a hero. On"
+      }
+    },
+    {
+      "scenario": 25,
+      "title": "Voodoo",
+      "traitorDefinition": "Zoe Ingstrom (Dolls) or highest Knowledge",
+      "heroes": {
+        "winCondition": "you destroy all of the dolls and at least half (rounding up) of the heroes who began the haunt are still alive. In this haunt, explorers do not have to stop when they enter a previously unexplored room with a . You can explore as many symbol new rooms as you wish, drawing a card only if the ro"
+      },
+      "traitor": {
+        "winCondition": "more than half of the heroes who began the haunt are dead. You Must Do This . . . . . . at the end of each of your turns. Advance the Turn/Damage track to the next number, beginning with 1. Any doll that hasn’t been destroyed affects its hero at that time. Read the quote for each doll in “Vood"
+      }
+    },
+    {
+      "scenario": 26,
+      "title": "Pay the Piper",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "you destroy all the Rats or you kill the traitor before he or she gets to the Pentagram Chamber. Special Attack Rules • • If you inflict damage against a single Rat, you kill it. The heroes can’t affect the traitor in any way while he or she is in the Pentagram Chamber. Neither the Rats nor th"
+      },
+      "traitor": {
+        "winCondition": "you either kill all the heroes or complete your ritual. ♦ Move to the Pentagram Chamber. Once there, you’ll be safe as you work on the ritual. ♦ While in the Pentagram Chamber, you can attempt a Sanity roll of 3+ to perform the ritual. If you succeed, put a Sanity Roll token on your character"
+      }
+    },
+    {
+      "scenario": 27,
+      "title": "Amok Flesh",
+      "traitorDefinition": "Highest Knowledge (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you destroy the Blob. How To Destroy the Blob • Once during your turn, if you are in a room adjacent to a Blob token (with a connecting door), you can attempt a Knowledge roll of 3+ to examine the Blob. Each time this roll succeeds, put a Knowledge Roll token on your character card. • • • Find"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are either dead or turned into Blob-people. The Blob ♦ On the first monster turn, the Blob engulfs the room where the Crystal Ball was and each room with a connecting door adjacent to that room. Put Blob tokens in those rooms. ♦ Each monster turn thereafter, the Blob expands int"
+      }
+    },
+    {
+      "scenario": 28,
+      "title": "Ring of King Solomon",
+      "traitorDefinition": "Highest Knowledge (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you destroy the Demon Lord. To do this, you must defeat the Demon Lord twice while you are carrying the Ring. Each attack can use Might or Sanity"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Each Demon Must Do This. . . Special Attack Rules ♦ A Demon can steal the Ring from the explorer carrying it instead of inflicting damage. (See “Special Attacks” on page 13 of the rulebook.) A Demon carrying the Ring can’t use it, trade it to another Demon, or drop it,"
+      }
+    },
+    {
+      "scenario": 29,
+      "title": "Frankenstein's Legacy",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 30,
+      "title": "Tomb of Dracula",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "Dracula and the Bride have both been destroyed"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead or turned into Vampires. If you win and another player controlling a Vampire has killed a hero, that player also wins. You Must Do This . . . . . . at the start of your turn. Advance the Turn/ Damage track to the next number, beginning with 1. skull symbol due to Domina"
+      }
+    },
+    {
+      "scenario": 31,
+      "title": "Airborne",
+      "traitorDefinition": "None — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "you exit the house with a Parachute. Heroes who do not find a Parachute are killed. Finding a Parachute • • Heroes can still explore the house and find new rooms. They cannot enter the basement, however. (If the next room tile can only go in the basement, put it in the discard pile and draw ti"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 32,
+      "title": "Lost",
+      "traitorDefinition": "Highest Sanity",
+      "heroes": {
+        "winCondition": "you return the house to your own dimension. You Must Do This . . . . . . at the beginning of each hero’s turn. Roll 2 dice; that hero subtracts the result from any trait or combination of traits"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. How to Prevent the Heroes’ Escape You can alter the transporter controls to make them human-proof. You can attempt to make a Knowledge roll of 4+ in the Chapel, the Game Room, either Laboratory, and the Pentagram Chamber. If you succeed, put a Knowledge Roll token in t"
+      }
+    },
+    {
+      "scenario": 33,
+      "title": "An Invocation of Darkness",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "you destroy the Book. You also win if you kill the traitor before he or she finishes the summoning ritual. 33"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Speed X Might 12 Sanity 7 The Elder God’s Speed is equal to the number of players when the haunt was revealed"
+      }
+    },
+    {
+      "scenario": 34,
+      "title": "Guillotines",
+      "traitorDefinition": "Hidden traitor — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "The heroes win when all the collars are removed and at least half the heroes (rounded up) are still alive. If more than half of the heroes are killed, the traitor wins. A collar is removed when it is unlocked or detonates. A collar also counts as removed if its wearer was killed by other means, or i"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 35,
+      "title": "Small Change",
+      "traitorDefinition": "Highest Knowledge",
+      "heroes": {
+        "winCondition": "at least half the heroes (rounding up) use the Toy Airplane to escape through the Balcony, Gardens, Graveyard, Patio, Tower, or any room with an outside-facing window. 0–1 • • • Being Small • • • • • • • All items and omens you are carrying have shrunk with you and function normally. You can’t"
+      },
+      "traitor": {
+        "winCondition": "more than half of the heroes who began the haunt have been killed by Cats. mouse” with that hero for a turn instead of inflicting damage. On that hero’s next turn, he or she has an opportunity to escape (the heroes will tell you how). If anyone defeats the Cat before the Cat’s next turn, the C"
+      }
+    },
+    {
+      "scenario": 36,
+      "title": "Better with Friends",
+      "traitorDefinition": "Missy Dubourde (Swimming) or highest Speed",
+      "heroes": {
+        "winCondition": "• • • The Rowboat is in the Attic. If the Attic is not yet in the house, you’ll have to explore the upper floor until you find it. Pick up the Rowboat and carry it from the Attic to the Balcony or Tower. (Put the Rowboat token on your character card while you’re carrying it.) The Rowboat is a heavy"
+      },
+      "traitor": {
+        "winCondition": "either more than half of the heroes who started the haunt are dead, or the Rowboat is disabled. You Must Do This . . . . . . at the end of your turn. Advance the Turn/ Damage track to the next number, beginning with 1. Flood Level 1 Flooding affects all heroes but not you. The effects of flood"
+      }
+    },
+    {
+      "scenario": 37,
+      "title": "Checkmate",
+      "traitorDefinition": "Lowest Might",
+      "heroes": {
+        "winCondition": "you checkmate Death by getting a higher result than it does on a Knowledge roll. Once during each of Death’s turns, one of the heroes can attempt this roll while in the same room. Some items in the house can help you get a higher result on a Knowledge roll than Death can. • • Heroes can pick u"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. You also win if there is no hero in the room with Death at the beginning of the monster turn. (If no one is there, the heroes forfeit their game of chess.) Special Attack Rules ♦ Death can’t attack or be affected in any way other than by being beaten at chess. ♦ You ca"
+      }
+    },
+    {
+      "scenario": 38,
+      "title": "Hellbeasts",
+      "traitorDefinition": "Lowest Knowledge (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you successfully perform an exorcism to drive the Firebats from the house. If any hero successfully uses an item or room as part of an exorcism roll, no hero can use that item or room in an exorcism again. (For example, if you successfully perform a Sanity roll in the Chapel, then no one can u"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. Firebats Speed 3 Special Attack Rules ♦ Firebats can’t attack or be attacked. ♦ After you have moved all the Firebats, roll 1 die for each Firebat token in the same room as one or more heroes. All heroes in that room take physical damage equal to the result. (The Armor"
+      }
+    },
+    {
+      "scenario": 39,
+      "title": "The Heir",
+      "traitorDefinition": "Highest Speed (except haunt revealer)",
+      "heroes": {
+        "winCondition": "the heir sits on the throne and is carrying both the Spear and the Ring. The throne is in the Statuary Corridor. As soon as the heir enters that room with both items, you win"
+      },
+      "traitor": {
+        "winCondition": "the heir is dead. HAUNT 39 300_26633000_002_EN_Traitor.indd 42 4/22/10 5:14 PM"
+      }
+    },
+    {
+      "scenario": 40,
+      "title": "Buried Alive",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "you find and dig up the buried person before he or she dies. The Spirit Board will help you"
+      },
+      "traitor": {
+        "winCondition": "the buried person is dead. HAUNT 40 300_26633000_002_EN_Traitor.indd 43 4/22/10 5:14 PM"
+      }
+    },
+    {
+      "scenario": 41,
+      "title": "Invisible Traitor",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "the traitor is dead. Fighting Blind • If a hero survives an attack by the traitor, that hero can attempt a Knowledge roll at the end of the traitor’s turn. Roll • • Skull and Spirit Board • • If you are carrying the Skull at the beginning of your turn, you can attempt a Sanity roll of 4+ to tr"
+      },
+      "traitor": {
+        "winCondition": "in and attacks you, that attack is handled normally. . . . all the heroes are dead. ♦ You can both attempt to steal an item and How to Move ♦ Instead of moving your figure around the room tiles, write down the room where you end your movement. (Use your Speed and normal movement rules to figure this"
+      }
+    },
+    {
+      "scenario": 42,
+      "title": "Comes the Hero",
+      "traitorDefinition": "Highest Might",
+      "heroes": {
+        "winCondition": "The Statue does not move normally. Instead, it must be activated by the mental powers of the heroes. Once during his or her turn, a hero who occupies the same room as the Statue can make a Knowledge or Sanity roll to move it. The hero can move the Statue a number of spaces up to the result of the ro"
+      },
+      "traitor": {
+        "winCondition": "you open the gate to Hell. How to Open the Gate to Hell You must take the following steps, in order. 1. You must sacrifice (kill) one of the heroes using a weapon, then bring the body to the Catacombs, Chasm, or Pentagram Chamber. You can pick up a body as you would pick up an item and then ca"
+      }
+    },
+    {
+      "scenario": 43,
+      "title": "The Star-Sickness",
+      "traitorDefinition": "Hidden traitor — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "The heroes win when they have created the Serum and all living explorers have been inoculated. If all the explorers are dead, or have become traitors or Aliens, then the traitor or traitors win. If the traitors win, the person who became a traitor most recently loses instead. You Must Do This on You"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    },
+    {
+      "scenario": 44,
+      "title": "Death Doth Find Us All",
+      "traitorDefinition": "Youngest explorer (except haunt revealer)",
+      "heroes": {
+        "winCondition": "you stop the supernatural aging process. You Must Do This On Your Turn For each decade you age, put an aging token on your character card"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. At The End Of Your Turn Each hero rolls 1 die and ages that many decades. This happens even if you have been killed. Whenever a hero enters a new decade, consult the following table. Decade Effect 20s Gain 1 Might and 1 Speed. 30s Gain 1 Sanity and 1 Knowledge. 40s Los"
+      }
+    },
+    {
+      "scenario": 45,
+      "title": "Tick, Tick, Tick",
+      "traitorDefinition": "Highest Knowledge (except haunt revealer)",
+      "heroes": {
+        "winCondition": "the traitor is dead and at least one hero survives. • • Once during your turn, you can attempt a Knowledge roll of 7+ to deactivate the Time Bomb strapped to you. If you have the Madman card, you need only a 5+ on this roll. (He recognizes the mad genius in the design.) If your bomb is deactiv"
+      },
+      "traitor": {
+        "winCondition": "time bombs. After the end of your first turn, any explorer wearing a time bomb who enters your room or a room adjacent to you immediately explodes, along with all of that character’s items and omens. The rooms don’t need to have connecting doors. All heroes in the same room with them (and their item"
+      }
+    },
+    {
+      "scenario": 46,
+      "title": "The Feast",
+      "traitorDefinition": "Madame Zostra (Cooking) or lowest Speed",
+      "heroes": {
+        "winCondition": "the traitor and all the Cannibal Freaks are dead, or all the Victims and all the heroes escape the house. If even one Victim or hero is killed, you can win only killing all the bad guys. Each time you get a Victim out of the house, you’ll make it harder for the traitor to win. Once a Victim ha"
+      },
+      "traitor": {
+        "winCondition": "either all the Victims are eaten or all the heroes are dead. If even one Victim escapes through the front door, you can win only by killing all the heroes. (flip its token over to the stunned side to show this). When a hero is killed, tip over the dead hero’s figure. If you’re in the same room"
+      }
+    },
+    {
+      "scenario": 47,
+      "title": "Worm Ouroboros",
+      "traitorDefinition": "Haunt revealer",
+      "heroes": {
+        "winCondition": "the Worm Ouroboros is dead"
+      },
+      "traitor": {
+        "winCondition": "you put all 16 Ouroboros Body tokens inside the house. Then you’ll be large enough to destroy the house and escape. Ouroboros Head Speed 1 Might 6 ♦ During your turn, roll separately for each Ouroboros Head to see how many spaces it can move. Put one Ouroboros Body token in each room an Ourobo"
+      }
+    },
+    {
+      "scenario": 48,
+      "title": "Stacked Like Cordwood",
+      "traitorDefinition": "Left of haunt revealer",
+      "heroes": {
+        "winCondition": "See Secrets of Survival"
+      },
+      "traitor": {
+        "winCondition": "all the heroes are dead. HAUNT 48 300_26633000_002_EN_Traitor.indd 51 4/22/10 5:15 PM"
+      }
+    },
+    {
+      "scenario": 49,
+      "title": "You Wear It Well",
+      "traitorDefinition": "Heather Granville or highest Knowledge",
+      "heroes": {
+        "winCondition": "you destroy the Astral Spirit. Once it has been destroyed, you return to your physical body"
+      },
+      "traitor": {
+        "winCondition": "either all the heroes’ Souls are destroyed, or the Astral Spirit inhabits the soulless body of a hero. The body of one of your friends staggers upright, gasping as if just learning to breathe for the first time. There’s nothing really different about your friend . . . yet everything is differe"
+      }
+    },
+    {
+      "scenario": 50,
+      "title": "Treasure Hunt",
+      "traitorDefinition": "None — see Secrets of Survival",
+      "heroes": {
+        "winCondition": "you find the treasure. Only one hero can win. Searching for Treasure • • You can search for the treasure in any room that contains a face-down Clue token. To do this, spend 1 space of movement and make a Knowledge roll in the room. Then add to your roll the total number of Clue tokens you curr"
+      },
+      "traitor": {
+        "winCondition": "See Traitor's Tome"
+      }
+    }
+  ],
+  "lookupTable": {
+    "Abandoned Room": {
+      "Bite": 18,
+      "Book": 7,
+      "Crystal Ball": 12,
+      "Dog": 38,
+      "Girl": 1,
+      "Holy Symbol": 9,
+      "Madman": 45,
+      "Mask": 42,
+      "Medallion": 49,
+      "Ring": 28,
+      "Skull": 34,
+      "Spear": 43,
+      "Spirit Board": 48
+    },
+    "Balcony": {
+      "Bite": 24,
+      "Book": 7,
+      "Crystal Ball": 32,
+      "Dog": 5,
+      "Girl": 16,
+      "Holy Symbol": 6,
+      "Madman": 11,
+      "Mask": 25,
+      "Medallion": 49,
+      "Ring": 20,
+      "Skull": 47,
+      "Spear": 39,
+      "Spirit Board": 2
+    },
+    "Catacombs": {
+      "Bite": 4,
+      "Book": 7,
+      "Crystal Ball": 23,
+      "Dog": 46,
+      "Girl": 1,
+      "Holy Symbol": 13,
+      "Madman": 10,
+      "Mask": 25,
+      "Medallion": 49,
+      "Ring": 41,
+      "Skull": 37,
+      "Spear": 43,
+      "Spirit Board": 48
+    },
+    "Charred Room": {
+      "Bite": 24,
+      "Book": 33,
+      "Crystal Ball": 23,
+      "Dog": 38,
+      "Girl": 30,
+      "Holy Symbol": 13,
+      "Madman": 31,
+      "Mask": 48,
+      "Medallion": 44,
+      "Ring": 20,
+      "Skull": 47,
+      "Spear": 15,
+      "Spirit Board": 8
+    },
+    "Dining Room": {
+      "Bite": 24,
+      "Book": 3,
+      "Crystal Ball": 27,
+      "Dog": 5,
+      "Girl": 16,
+      "Holy Symbol": 6,
+      "Madman": 45,
+      "Mask": 42,
+      "Medallion": 21,
+      "Ring": 20,
+      "Skull": 37,
+      "Spear": 39,
+      "Spirit Board": 40
+    },
+    "Furnace Room": {
+      "Bite": 4,
+      "Book": 33,
+      "Crystal Ball": 32,
+      "Dog": 38,
+      "Girl": 30,
+      "Holy Symbol": 13,
+      "Madman": 10,
+      "Mask": 42,
+      "Medallion": 36,
+      "Ring": 28,
+      "Skull": 34,
+      "Spear": 15,
+      "Spirit Board": 2
+    },
+    "Gallery": {
+      "Bite": 18,
+      "Book": 3,
+      "Crystal Ball": 19,
+      "Dog": 19,
+      "Girl": 19,
+      "Holy Symbol": 22,
+      "Madman": 10,
+      "Mask": 25,
+      "Medallion": 36,
+      "Ring": 41,
+      "Skull": 37,
+      "Spear": 15,
+      "Spirit Board": 8
+    },
+    "Gymnasium": {
+      "Bite": 35,
+      "Book": 29,
+      "Crystal Ball": 12,
+      "Dog": 46,
+      "Girl": 1,
+      "Holy Symbol": 22,
+      "Madman": 11,
+      "Mask": 22,
+      "Medallion": 21,
+      "Ring": 41,
+      "Skull": 47,
+      "Spear": 43,
+      "Spirit Board": 48
+    },
+    "Junk Room": {
+      "Bite": 4,
+      "Book": 33,
+      "Crystal Ball": 27,
+      "Dog": 46,
+      "Girl": 1,
+      "Holy Symbol": 9,
+      "Madman": 11,
+      "Mask": 25,
+      "Medallion": 44,
+      "Ring": 17,
+      "Skull": 17,
+      "Spear": 17,
+      "Spirit Board": 40
+    },
+    "Kitchen": {
+      "Bite": 18,
+      "Book": 3,
+      "Crystal Ball": 23,
+      "Dog": 46,
+      "Girl": 16,
+      "Holy Symbol": 22,
+      "Madman": 31,
+      "Mask": 32,
+      "Medallion": 36,
+      "Ring": 41,
+      "Skull": 37,
+      "Spear": 39,
+      "Spirit Board": 2
+    },
+    "Master Bedroom": {
+      "Bite": 35,
+      "Book": 29,
+      "Crystal Ball": 27,
+      "Dog": 5,
+      "Girl": 16,
+      "Holy Symbol": 6,
+      "Madman": 10,
+      "Mask": 35,
+      "Medallion": 44,
+      "Ring": 20,
+      "Skull": 47,
+      "Spear": 43,
+      "Spirit Board": 2
+    },
+    "Pentagram Chamber": {
+      "Bite": 26,
+      "Book": 50,
+      "Crystal Ball": 32,
+      "Dog": 50,
+      "Girl": 26,
+      "Holy Symbol": 26,
+      "Madman": 45,
+      "Mask": 14,
+      "Medallion": 14,
+      "Ring": 26,
+      "Skull": 14,
+      "Spear": 50,
+      "Spirit Board": 40
+    },
+    "Servants' Quarters": {
+      "Bite": 35,
+      "Book": 29,
+      "Crystal Ball": 12,
+      "Dog": 5,
+      "Girl": 30,
+      "Holy Symbol": 9,
+      "Madman": 31,
+      "Mask": 42,
+      "Medallion": 21,
+      "Ring": 28,
+      "Skull": 34,
+      "Spear": 15,
+      "Spirit Board": 8
+    }
+  }
+}
