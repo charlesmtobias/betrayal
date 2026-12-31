@@ -12,7 +12,7 @@ const PORT   = process.env.PORT || 3000;
 
 const IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const IDLE_CHECK_MS   = 15 * 60 * 1000;
-const SAVE_DIR        = path.join(__dirname, 'data', 'saved');
+const SAVE_DIR        = process.env.SAVE_DIR || path.join(__dirname, 'data', 'saved');
 const DICE_FACES      = [0, 0, 1, 1, 2, 2];
 
 // ─── Static files ──────────────────────────────────────────────────────────
@@ -173,6 +173,36 @@ const ONCE_PER_GAME   = { library:'knowledge', gymnasium:'speed', larder:'might'
 const FLOOR_ANCHORS   = ['entrance_hall', 'upper_landing', 'basement_landing'];
 
 function tileAt(game, pos) { return game.board[pos.floor]?.[`${pos.x},${pos.y}`] || null; }
+
+// ── Trait-roll dice ──────────────────────────────────────────────────────────
+// Tokens that change every trait roll an explorer makes while in the room.
+const ROOM_DICE_MODS = {
+  drip:     { label: 'Drip',     amount: -1 },
+  smoke:    { label: 'Smoke',    amount: -2 },
+  blessing: { label: 'Blessing', amount:  1, heroesOnly: true },
+};
+const MAX_DICE = 8;
+
+// How many dice this explorer rolls for a trait right now, and why it differs from the trait.
+// Every trait roll must go through here. Modifiers are summed before the limits apply, so the
+// order the tokens arrived in doesn't matter. cardMod: { label, amount } from the card itself.
+function traitDice(game, player, stat, cardMod = null) {
+  const tokens = tileAt(game, player.position)?.tokens || [];
+  const mods = Object.entries(ROOM_DICE_MODS)
+    .filter(([token, m]) => tokens.includes(token) && !(m.heroesOnly && player.isTraitor))
+    .map(([, m]) => m);
+  const roomPenalty = mods.some(m => m.amount < 0);
+  if (cardMod) mods.push(cardMod);
+  const sum  = player.stats[stat].value + mods.reduce((n, m) => n + m.amount, 0);
+  const dice = Math.max(roomPenalty ? 1 : 0, Math.min(MAX_DICE, sum));
+  const note = mods.map(m => `${m.label} ${m.amount > 0 ? '+' : '−'}${Math.abs(m.amount)}`).join(', ');
+  return { dice, note };
+}
+const diceText = (dice, note) => `${dice} ${dice === 1 ? 'die' : 'dice'}${note ? `: ${note}` : ''}`;
+function rollTrait(game, player, stat) {
+  const { dice, note } = traitDice(game, player, stat);
+  return { ...rollDice(dice), dice, note, label: `${capWord(stat)} (${diceText(dice, note)})`, tag: note ? ` [${note}]` : '' };
+}
 
 // Damage can be queued so several explorers can each owe damage at once
 function queueDamage(game, d) {
@@ -477,8 +507,9 @@ function placeTileAt(game, tileId, rotation, x, y, floor) {
 // ── Mystic Slide ─────────────────────────────────────────────────────────────
 function startSlideRoll(game, target, endsTurn) {
   game.slideEndsTurn = endsTurn;
+  const { dice, note } = traitDice(game, target, 'might');
   game.pendingEventRoll = {
-    type: 'single', playerId: target.id, stat: 'might', dice: target.stats.might.value, endsTurn,
+    type: 'single', playerId: target.id, stat: 'might', dice, note, endsTurn,
     thresholds: [
       { min: 5, max: 99, effects: [{ type: 'slide_control' }] },
       { min: 0, max: 4,  effects: [{ type: 'slide_fall' }] },
@@ -777,7 +808,7 @@ function publicState(game) {
     pendingEventRoll:   game.pendingEventRoll
       ? { type: game.pendingEventRoll.type, playerId: game.pendingEventRoll.playerId,
           stat: game.pendingEventRoll.stat,
-          dice: game.pendingEventRoll.dice, pending: game.pendingEventRoll.pending,
+          dice: game.pendingEventRoll.dice, note: game.pendingEventRoll.note || '', pending: game.pendingEventRoll.pending,
           results: game.pendingEventRoll.results, cardName: game.pendingEventRoll.cardName,
           pendingNames: (game.pendingEventRoll.pending || []).map(id => {
             const q = game.players.find(x => x.id === id);
@@ -800,6 +831,8 @@ function publicState(game) {
       connected: p.connected, position: p.position, stats: p.stats,
       items: p.items, status: p.status, isHost: p.isHost,
       activeDebuffs: p.activeDebuffs || [],
+      // Dice per trait in the room they're standing in, so the client never works this out itself
+      traitDice: Object.fromEntries(Object.keys(p.stats).map(s => [s, traitDice(game, p, s)])),
       isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
     })),
     monsters: game.monsters,
@@ -1143,7 +1176,7 @@ function executeEventEffect(game, player, effects, card) {
     if (tile) { tile.tokens = tile.tokens || []; if (!tile.tokens.includes('slide')) tile.tokens.push('slide'); }
     addLog(game, `A Mystic Slide appears in the ${tile?.tileDef?.name || 'room'}${target.id !== player.id ? ` and affects ${target.name}` : ''}.`);
     startSlideRoll(game, target, true);
-    return { needsInteraction: true, interaction: { kind: 'roll', stat: 'might', dice: target.stats.might.value, prompt: 'Roll Might' } };
+    return { needsInteraction: true, interaction: { kind: 'roll', stat: 'might', dice: game.pendingEventRoll.dice, prompt: 'Roll Might' } };
   }
 
   if (type === 'auto' && (effects.effects || []).some(e => e.type === 'relocate_current_room')) {
@@ -1160,12 +1193,14 @@ function executeEventEffect(game, player, effects, card) {
   // ── stat_roll: roll stat dice vs thresholds ───────────────────────────
   if (type === 'stat_roll' || type === 'dice_roll') {
     const stat  = effects.roll?.stat;
-    const dice  = effects.roll?.dice || (stat ? player.stats[stat].value : 2);
+    const { dice, note } = effects.roll?.dice ? { dice: effects.roll.dice, note: '' }
+                         : stat ? traitDice(game, player, stat) : { dice: 2, note: '' };
     game.pendingEventRoll = {
       type: 'single',
       playerId: player.id,
       stat: stat || null,
       dice,
+      note,
       thresholds: effects.roll?.thresholds || effects.thresholds || [],
       cardName,
     };
@@ -1391,8 +1426,7 @@ function executeEventEffect(game, player, effects, card) {
     let allPassed   = true;
     const hmEntries = [];
     for (const stat of stats) {
-      const dcount = player.stats[stat].value;
-      const { rolls, total } = rollDice(dcount);
+      const { rolls, total, label } = rollTrait(game, player, stat);
       let outcome = `Passed (needs ${threshold}+).`;
       if (total < threshold) {
         applyStatEffect(game, player, { type:'stat_loss', stat, amount:1 });
@@ -1401,7 +1435,7 @@ function executeEventEffect(game, player, effects, card) {
         addLog(game, `${player.name} fails ${stat} roll (${total} < ${threshold}) — loses 1.`);
       }
       hmEntries.push({ playerId: player.id, name: `${player.name} — ${capWord(stat)}`,
-        label: `${capWord(stat)} (${dcount} dice)`, rolls, total, outcome });
+        label, rolls, total, outcome });
     }
     recordRoll(game, cardName, hmEntries);
     if (allPassed) {
@@ -1428,12 +1462,16 @@ function executeEventEffect(game, player, effects, card) {
   if (type === 'conditional_roll') {
     const roll = effects.roll;
     const stat = roll?.stat;
+    const pen  = roll?.penalty_if_room;
+    const here = tileAt(game, player.position);
+    const cardMod = pen && here?.tileId === pen.room ? { label: here.tileDef.name, amount: -pen.penalty_dice } : null;
+    const { dice, note } = stat ? traitDice(game, player, stat, cardMod) : { dice: roll?.dice || 2, note: '' };
     game.pendingEventRoll = {
       type: 'single',
       playerId: player.id,
       stat: stat || null,
-      dice: Math.max(0, (stat ? player.stats[stat].value : (roll?.dice || 2)) -
-        ((roll?.penalty_if_room && tileAt(game, player.position)?.tileId === roll.penalty_if_room.room) ? roll.penalty_if_room.penalty_dice : 0)),
+      dice,
+      note,
       thresholds: roll?.thresholds || [],
       cardName,
     };
@@ -1760,11 +1798,11 @@ io.on('connection', (socket) => {
         return;
       }
       if (seq.step === 'roll') {
-        const { rolls, total } = rollDice(player.stats.speed.value);
+        const { rolls, total, tag } = rollTrait(game, player, 'speed');
         seq.rollResult = { rolls, total };
         seq.passed = total >= 5;
         seq.step = 'result';
-        addLog(game, `${player.name} rolls Speed — ${total} (${rolls.join(', ')}) vs 5+: ${seq.passed ? 'SAFE' : 'FAIL'}.`);
+        addLog(game, `${player.name} rolls Speed${tag} — ${total} (${rolls.join(', ')}) vs 5+: ${seq.passed ? 'SAFE' : 'FAIL'}.`);
         saveGame(game);
         callback({ok:true, step:'result', rolls, total, passed:seq.passed});
         broadcastState(game);
@@ -1834,17 +1872,17 @@ io.on('connection', (socket) => {
     // ── Barrier crossing (Tower / Catacombs / Chasm) ─────────────────────
     if (seq.type === 'barrier_cross') {
       if (seq.step === 'roll') {
-        const { rolls, total } = rollDice(player.stats[seq.stat].value);
+        const { rolls, total, tag } = rollTrait(game, player, seq.stat);
         seq.rollResult = { rolls, total };
         seq.passed = total >= seq.target;
         seq.step = 'result';
         game.barrierAttempted = true;
         if (seq.passed) {
           player.barrierSide = seq.crossTo;
-          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and crosses the ${seq.tileName}.`);
+          addLog(game, `${player.name} rolls ${seq.stat}${tag} ${total} (need ${seq.target}+) and crosses the ${seq.tileName}.`);
         } else {
           game.movesRemaining = 0;
-          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and can't cross the ${seq.tileName} — movement ends.`);
+          addLog(game, `${player.name} rolls ${seq.stat}${tag} ${total} (need ${seq.target}+) and can't cross the ${seq.tileName} — movement ends.`);
         }
         saveGame(game);
         callback({ok:true, step:'result', rolls, total, passed:seq.passed});
@@ -1863,17 +1901,17 @@ io.on('connection', (socket) => {
     // ── Exit roll (Attic / Pentagram Chamber / Junk Room / Graveyard) ────
     if (seq.type === 'exit_roll') {
       if (seq.step === 'roll') {
-        const { rolls, total } = rollDice(player.stats[seq.stat].value);
+        const { rolls, total, tag } = rollTrait(game, player, seq.stat);
         seq.rollResult = { rolls, total };
         seq.passed = total >= seq.target;
         seq.step = 'result';
         if (seq.passed) {
-          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and slips out of the ${seq.tileName}.`);
+          addLog(game, `${player.name} rolls ${seq.stat}${tag} ${total} (need ${seq.target}+) and slips out of the ${seq.tileName}.`);
         } else {
           const before = player.stats[seq.lose].value;
           adjustStat(player, seq.lose, -1, game.hauntTriggered);
           const after = player.stats[seq.lose].value;
-          addLog(game, `${player.name} rolls ${seq.stat} ${total} (need ${seq.target}+) and loses 1 ${seq.lose} leaving the ${seq.tileName}.`);
+          addLog(game, `${player.name} rolls ${seq.stat}${tag} ${total} (need ${seq.target}+) and loses 1 ${seq.lose} leaving the ${seq.tileName}.`);
           // Losing Speed mid-turn shrinks the moves you have left — but you still make it out
           if (seq.lose === 'speed' && before > after) {
             game.movesRemaining = Math.max(0, game.movesRemaining - (before - after));
@@ -1937,8 +1975,7 @@ io.on('connection', (socket) => {
       if (seq.step === 'defender_roll') {
         const def = game.players.find(q => q.id === seq.defenderId);
         const atk = game.players.find(q => q.id === seq.attackerId);
-        const dcount = def.stats[seq.defendStat].value;
-        const { rolls, total } = rollDice(dcount);
+        const { rolls, total, label } = rollTrait(game, def, seq.defendStat);
         const hit = seq.attackRoll.total;
         let outcome;
         if (hit > total) {
@@ -1962,7 +1999,7 @@ io.on('connection', (socket) => {
         addLog(game, `${def.name} defends with ${total} (${rolls.join(', ')}) against ${hit}. ${outcome}`);
         recordRoll(game, `${seq.name} attacks ${def.name}`, [
           { playerId: atk.id, name: atk.name, label: `${seq.name} — attack (${seq.dice} dice)`, rolls: seq.attackRoll.rolls, total: hit, outcome: '' },
-          { playerId: def.id, name: def.name, label: `Defends with ${capWord(seq.defendStat)} (${dcount} dice)`, rolls, total, outcome },
+          { playerId: def.id, name: def.name, label: `Defends with ${label}`, rolls, total, outcome },
         ], true);
         game.pendingSequence = null;
         if (seq.endTurnAfter) advanceTurn(game);
@@ -1975,8 +2012,7 @@ io.on('connection', (socket) => {
 
     // ── Vault sequence ───────────────────────────────────────────────────
     if (seq.type === 'vault_attempt') {
-      const dcount = player.stats.knowledge.value;
-      const { rolls, total } = rollDice(dcount);
+      const { rolls, total, label } = rollTrait(game, player, 'knowledge');
       const tile = tileAt(game, player.position);
       let opened = false, empty = false, outcome;
       if (tile?.vaultEmpty) {
@@ -1997,7 +2033,7 @@ io.on('connection', (socket) => {
       }
       addLog(game, `${player.name} attempts to open the Vault — ${total} (${rolls.join(', ')}) vs Knowledge 6+. ${outcome}`);
       recordRoll(game, 'Opening the Vault', [{ playerId: player.id, name: player.name,
-        label: `Knowledge (${dcount} dice) — need 6+`, rolls, total, outcome }]);
+        label: `${label} — need 6+`, rolls, total, outcome }]);
       game.pendingSequence = null;
       callback({ok:true, opened, empty, rolls, total});
       broadcastState(game); saveGame(game);
@@ -2213,8 +2249,8 @@ io.on('connection', (socket) => {
     const key = `${kind}@${player.position.floor},${player.position.x},${player.position.y}`;
     if ((game.tokenUsed || []).includes(key)) return callback({ok:false,error:`You already tried the ${cfg.title} this turn.`});
     (game.tokenUsed = game.tokenUsed || []).push(key);
-    const dice = cfg.stat ? player.stats[cfg.stat].value : cfg.dice;
-    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: cfg.stat || null, dice, endsTurn: false,
+    const { dice, note } = cfg.stat ? traitDice(game, player, cfg.stat) : { dice: cfg.dice, note: '' };
+    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: cfg.stat || null, dice, note, endsTurn: false,
       thresholds: cfg.thresholds, cardName: cfg.title };
     addLog(game, `${player.name} tries the ${cfg.title}.`);
     touchGame(game); saveGame(game);
@@ -2344,11 +2380,12 @@ io.on('connection', (socket) => {
       ? game.players.find(p => p.id === player.id)
       : game.players.find(p => p.id === per.playerId);
 
-    const diceCount = per.dice != null ? per.dice : target.stats[stat].value;
+    // Single rolls fix their dice when the card is read; group rolls look them up per explorer
+    const { dice: diceCount, note = '' } = per.dice != null ? per : traitDice(game, target, stat);
     const { rolls, total } = rollDice(diceCount);
 
     if (per.type === 'group') {
-      per.results[player.id] = { rolls, total, dice: diceCount };
+      per.results[player.id] = { rolls, total, dice: diceCount, note };
       per.pending = per.pending.filter(id => id !== player.id);
       addLog(game, `${player.name} rolls ${total} (${rolls.join(',')}).`);
 
@@ -2360,7 +2397,7 @@ io.on('connection', (socket) => {
           if (!p2) continue;
           const lines = captureLog(game, () => applyThresholdEffects(game, p2, per.thresholds, res.total, per.cardName));
           entries.push({ playerId: pid, name: p2.name,
-            label: per.stat ? `${capWord(per.stat)} (${res.dice} dice)` : `${res.dice} dice`,
+            label: per.stat ? `${capWord(per.stat)} (${diceText(res.dice, res.note)})` : diceText(res.dice),
             rolls: res.rolls, total: res.total, outcome: lines.join(' ') });
         }
         recordRoll(game, per.cardName, entries);
@@ -2380,7 +2417,7 @@ io.on('connection', (socket) => {
       console.log(`[eventRoll] single: player=${player.name} stat=${stat} total=${total} thresholds=${per.thresholds.length}`);
       const lines = captureLog(game, () => applyThresholdEffects(game, target, per.thresholds, total, per.cardName));
       recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name,
-        label: stat ? `${capWord(stat)} (${diceCount} dice)` : `${diceCount} dice`,
+        label: stat ? `${capWord(stat)} (${diceText(diceCount, note)})` : diceText(diceCount),
         rolls, total, outcome: lines.join(' ') }]);
       game.pendingEventRoll = null;
       console.log(`[eventRoll] after apply: pendingDamage=${!!game.pendingDamage} pendingChoice=${!!game.pendingChoice}`);

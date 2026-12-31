@@ -1308,7 +1308,7 @@ function renderBoard(state) {
       const row = document.createElement('div');
       row.className = 'token-row';
       row.textContent = tile.tokens.map(t => ({slide:'🛝',drip:'💧',skeletons:'💀',blessing:'✨',safe:'🔒',closet:'🚪',smoke:'💨',secret_passage:'🕳',secret_stairs:'🪜',wall_switch:'🧱'}[t] || '●')).join(' ');
-      row.title = tile.tokens.join(', ');
+      row.title = tile.tokens.map(t => ({drip:'Drip: 1 fewer die on trait rolls here (minimum 1)',smoke:'Smoke: 2 fewer dice on trait rolls here (minimum 1)',blessing:'Blessing: heroes roll 1 extra die on trait rolls here (maximum 8)'}[t] || t.replace(/_/g, ' '))).join('\n');
       el.appendChild(row);
     }
 
@@ -1451,6 +1451,9 @@ function showRollResult(state) {
 }
 
 // ── Sequence helpers ──────────────────────────────────────────────────────────────
+// Dice counts come from the server, which knows about Drip, Smoke and Blessing
+const diceText = (dice, note) => `${dice ?? '?'} ${dice === 1 ? 'die' : 'dice'}${note ? `: ${escHtml(note)}` : ''}`;
+const traitDiceText = (player, stat) => { const d = player?.traitDice?.[stat]; return diceText(d?.dice, d?.note); };
 const cap = (w) => (w || '').charAt(0).toUpperCase() + (w || '').slice(1);
 
 // Advance a roll→result sequence; if the server says to retry the interrupted move, do it
@@ -1519,7 +1522,7 @@ function showSequenceModal(state) {
       sheet.innerHTML = `
         <div class="seq-icon">🎲</div>
         <div class="seq-title">Roll Speed</div>
-        <div class="seq-body">Rolling ${me?.stats?.speed?.value ?? '?'} dice — need <strong>5 or higher</strong>.</div>
+        <div class="seq-body">Rolling ${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'speed')} — need <strong>5 or higher</strong>.</div>
         ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
       if (isMe) {
         document.getElementById('seq-next-btn').addEventListener('click', () => {
@@ -1581,7 +1584,7 @@ function showSequenceModal(state) {
         <div class="seq-body">${isBarrier
           ? `To reach the far side you must roll <strong>${statName} ${seq.target}+</strong>. Fail and your movement ends.`
           : `To get out you must roll <strong>${statName} ${seq.target}+</strong>, or lose 1 ${cap(seq.lose)}. You keep moving either way.`}</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll ${statName} (${me?.stats?.[seq.stat]?.value ?? '?'} dice)</button>` : waiting}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll ${statName} (${traitDiceText(me, seq.stat)})</button>` : waiting}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1694,7 +1697,7 @@ function showSequenceModal(state) {
         <div class="seq-title">${escHtml(seq.name)} rolled ${seq.attackRoll?.total}</div>
         <div class="seq-dice">(${(seq.attackRoll?.rolls || []).join(', ')})</div>
         <div class="seq-body">${escHtml(def?.name)}, roll your Might to defend. If the attacker's total is higher, you take the difference as physical damage.</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${me?.stats?.might?.value ?? '?'} dice)</button>` : waitLine}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${traitDiceText(me, 'might')})</button>` : waitLine}`;
       if (isMe) bindSeqButton();
       return;
     }
@@ -1723,7 +1726,7 @@ function showSequenceModal(state) {
     sheet.innerHTML = `
       <div class="seq-icon">🔒</div>
       <div class="seq-title">Opening the Vault</div>
-      <div class="seq-body">Rolling <strong>Knowledge (${me?.stats?.knowledge?.value ?? '?'} dice)</strong> — need <strong>6 or higher</strong>.</div>
+      <div class="seq-body">Rolling <strong>Knowledge (${traitDiceText(state.players.find(p=>p.id===seq.playerId), 'knowledge')})</strong> — need <strong>6 or higher</strong>.</div>
       ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll Knowledge</button>` : `<div class="seq-body" style="font-style:italic;color:var(--muted)">${state.players.find(p=>p.id===seq.playerId)?.name} is rolling…</div>`}`;
     if (isMe) {
       document.getElementById('seq-next-btn').addEventListener('click', () => {
@@ -1782,8 +1785,8 @@ function showEventModal(state) {
 
       // Active player sees roll button
       const statLabel = per.stat
-        ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${per.dice ?? me?.stats[per.stat]?.value} dice)`
-        : `${per.dice} dice`;
+        ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${diceText(per.dice, per.note)})`
+        : diceText(per.dice);
       sheet.innerHTML = `
         <h3>🎲 ${per.cardName}</h3>
         <p>Roll your <strong>${per.stat || 'dice'}</strong> to resolve this event.</p>
@@ -1823,8 +1826,8 @@ function showEventModal(state) {
 
       if (needsMyRoll) {
         const statLabel = per.stat
-          ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${me?.stats[per.stat]?.value ?? '?'} dice)`
-          : `${per.dice} dice`;
+          ? `${per.stat.charAt(0).toUpperCase()+per.stat.slice(1)} (${traitDiceText(me, per.stat)})`
+          : diceText(per.dice);
         sheet.innerHTML = `
           <h3>🎲 ${per.cardName}</h3>
           <p>Roll your <strong>${per.stat}</strong>. ${rolled} of ${rolled+waiting} players have rolled. Still to roll: ${waitNames}.</p>

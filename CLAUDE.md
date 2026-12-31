@@ -9,7 +9,7 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 - Local: `npm install && npm start` (port 3000, or PORT env).
 - Server: files go to `/mnt/betrayal/`, then `docker compose up --build -d` (host 3001 → container 3000).
 - `GET /api/version` returns a BOOT_ID; clients show a "New version — Reload" banner after redeploys. Tell testers to refresh tabs after deploy.
-- Tests: no suites are in this package (lost in a sandbox reset). Approach used before: `server/index.js` exports `{games, io, server, publicState}` when `require.main !== module`; drive it with socket.io-client, force dice via `Math.random` overrides, and render client/public/index.html in jsdom with a fake socket. Dev deps are in package.json.
+- Tests: `npm test` (needs Node 22+; in `test/`). `helpers.js` runs the real server in-process on a random port with a throwaway `SAVE_DIR`, and acts as three players over socket.io-client; `client-dice.test.js` renders index.html in jsdom with a fake socket. Add tests with each slice.
 
 ## Layout
 - `server/index.js` (~125 KB): all game logic; every handler is a `socket.on` inside `io.on('connection')`.
@@ -28,15 +28,14 @@ Charles tests manually (declined a headless harness). Rulebook, Secrets of Survi
 ## DONE (built; rounds 3–5 awaiting Charles's play-testing)
 Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin, ⚡ disconnect flag); 12 characters; board + tile placement with orientation choice; stairs (Grand Staircase↔Upper Landing, Foyer↔Basement stairs), Coal Chute, Collapsed Room, Vault (once/turn), Gallery jump, Mystic Elevator, "What the…?"; barrier rooms, exit rolls, end-of-turn damage, once-per-game bonuses; item/omen/event draws; all 45 event effects incl. Possession, Beckoning (+Patio), Mystic Slide + token, Lights Out; combat (Groundskeeper, Creepy Puppet, Bite); five token cards (Secret Passage, Secret Stairs, Locked Safe, Closet Door, Skeletons); haunt roll, scenario lookup, traitor pick; roll-result pop-ups; inventory; collapsible stat cards; persistence + idle cleanup.
 
-## IN PROGRESS — "round 6" (NOT in this package; the work was lost in a sandbox reset)
-Redo from scratch:
-1. Room-wide trait-roll dice modifiers: Drip −1 (min 1), Smoke −2 (min 1), Moment of Hope/Blessing +1 heroes only (max 8); every trait-roll site uses a `traitDice` helper; show modifier in roll labels/UI.
+## IN PROGRESS — "round 6"
+1. DONE (tested, awaiting play-test): Drip/Smoke/Blessing dice modifiers. Every trait roll goes through `traitDice` / `rollTrait` (`ROOM_DICE_MODS`); modifiers are summed, then limited (min 1 with a room penalty, max 8). The client shows the server's `players[].traitDice` and `pendingEventRoll.note`, and never computes dice itself.
 2. Webs/Debris: "stuck" — block move/stairs/link/token/slide/vault/gallery, 0 moves at turn start, `game:freeAttempt` (Might 4+, once/turn per target, same room), auto-free after 3 failures; client "Try to free" button + who-is-stuck display.
 3. Grave Dirt: 1 physical damage at start of turn; ends when a turn finishes in balcony, gardens, graveyard, gymnasium, larder, patio or tower (also should end when an item raises a trait — not done).
-4. Shrieking Wind 0-result: drop one item into Entrance Hall (client wording for drop mode). Footsteps 0-result: every explorer loses 1 from a trait of their choice (choice queue); Footsteps `target:'nearest'` lands on nearest explorer.
+4. Shrieking Wind 0-result: drop one item into Entrance Hall (client wording for drop mode). Footsteps 0-result: every explorer loses 1 from a trait of their choice (choice queue); Footsteps `target:'nearest'` lands on nearest explorer. NOTE: Footsteps currently does nothing: its thresholds sit at `effects.thresholds` but the `conditional_roll` branch reads `effects.roll.thresholds`, and the Chapel `bonus_if_room` die is ignored.
 
 ## OPEN
-- Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" goes the wrong direction (same left/right bug fixed elsewhere) — fix during haunt work. `game:secret` text is placeholder.
+- Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
 - Item effects (weapons, Medical Kit, Smelling Salts…) unusable; many omen once-per-turn abilities unbuilt.
 - Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
 - Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
