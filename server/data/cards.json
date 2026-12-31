@@ -1750,11 +1750,6 @@
               "max": 3,
               "effects": [
                 {
-                  "type": "damage",
-                  "damageType": "physical",
-                  "amount": 1
-                },
-                {
                   "type": "persistent_debuff",
                   "debuff": "grave_dirt",
                   "keepCard": true,

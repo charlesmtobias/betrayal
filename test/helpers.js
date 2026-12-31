@@ -60,26 +60,30 @@ function holdEvent(game, id) {
 }
 
 // Draw the real client page in jsdom with a fake socket, as one player sees it.
-// `sent` collects what the page emits.
+// `sent` collects what the page emits; `reply` answers the page's last request of that kind.
+// Pass { state: false } to load the page without giving it the game yet, then call update().
 const { JSDOM } = require('jsdom');
 const HTML = fs.readFileSync(path.join(__dirname, '../client/public/index.html'), 'utf8')
   .replace('<script src="/socket.io/socket.io.js"></script>', '');
 
-function view(game, playerId) {
-  const handlers = {}, errors = [], sent = [];
+function view(game, playerId, { state = true } = {}) {
+  const handlers = {}, errors = [], sent = [], callbacks = {};
   const dom = new JSDOM(HTML, {
     url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
     beforeParse(window) {
       window.localStorage.setItem('betrayal_session', JSON.stringify({ token: 't', playerId, code: game.code }));
-      window.io = () => ({ on: (e, f) => { handlers[e] = f; }, emit: (event, data) => { sent.push([event, structuredClone(data)]); } });
+      window.io = () => ({ on: (e, f) => { handlers[e] = f; }, emit: (event, data, cb) => { sent.push([event, structuredClone(data)]); callbacks[event] = cb; } });
       window.fetch = async () => ({ json: async () => ({ v: 'x' }) });
       window.addEventListener('error', e => errors.push(e.message));
     },
   });
-  handlers['game:state'](JSON.parse(JSON.stringify(publicState(game))));
-  if (errors.length) throw new Error(errors.join('\n'));
+  const update = () => {
+    handlers['game:state'](JSON.parse(JSON.stringify(publicState(game))));
+    if (errors.length) throw new Error(errors.join('\n'));
+  };
+  if (state) update();
   const read = (sel) => dom.window.document.querySelector(sel);
-  return { read, sent, text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
+  return { read, sent, update, reply: (event, res) => callbacks[event](res), text: (sel) => read(sel)?.textContent.replace(/\s+/g, ' ').trim() ?? '', close: () => dom.window.close() };
 }
 
 // Run fn with every die landing on the same face (0, 1 or 2).

@@ -421,7 +421,7 @@
     }
     .vault-btn.visible { display: block; }
     .vault-btn:disabled { opacity: 0.5; cursor: default; }
-    .stuck-badge { font-size: 10px; color: #e0b070; border: 1px solid #e0b070; border-radius: 3px; padding: 0 4px; margin-left: 3px; }
+    .stuck-badge, .debuff-badge { font-size: 10px; color: #e0b070; border: 1px solid #e0b070; border-radius: 3px; padding: 0 4px; margin-left: 3px; }
     .player-token.stuck { outline: 2px dashed #e0e0e0; outline-offset: 1px; }
     .player-token.stuck::after { content: attr(data-stuck); position: absolute; left: 50%; top: -19px; transform: translateX(-50%); font-size: 12px; }
 
@@ -736,7 +736,8 @@ function showScreen(id) {
 // ── Rejoin on load ────────────────────────────────────────────────────────────
 if (session?.token) {
   socket.emit('game:rejoin', { token: session.token }, (res) => {
-    if (!res.ok) { localStorage.removeItem('betrayal_session'); session = null; }
+    if (!res.ok) { localStorage.removeItem('betrayal_session'); session = null; return; }
+    if (res.phase !== 'lobby') showScreen('game');   // in the lobby, lobby:state picks the screen
   });
 }
 
@@ -1003,7 +1004,8 @@ function renderHUD(state) {
 
   const hasOthersDamage = !!state.pendingDamage && state.pendingDamage.playerId !== session?.playerId;
   rollBtn.disabled    = !isMyTurn || state.movesRemaining !== null || hasDamage || hasInteraction || hasOthersDamage;
-  endBtn.disabled     = !isMyTurn || !!state.pendingCard || hasDamage || hasInteraction;
+  endBtn.disabled     = !isMyTurn || !!state.pendingCard || hasDamage || hasInteraction ||
+    (state.movesRemaining === null && !!me?.activeDebuffs?.includes('grave_dirt'));   // the damage at turn start can't be skipped
   resolveBtn.disabled = !isMyTurn || !state.pendingCard;
 
   // Vault button — show only when active player is standing in an unopened vault
@@ -1172,6 +1174,7 @@ function renderHUD(state) {
           ${isMe ? `<span style="color:var(--gold-bright);font-size:10px">(you)</span>` : ''}
           ${!p.connected ? `<span style="color:#e74c3c;font-size:10px">⚡</span>` : ''}
           ${(p.activeDebuffs || []).includes('lights_out') ? `<span title="Lights Out: only 1 move per turn" style="font-size:11px">💡✖</span>` : ''}
+          ${(p.activeDebuffs || []).includes('grave_dirt') ? `<span class="debuff-badge" title="Grave Dirt: 1 physical damage at the start of each turn, until you end a turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio or Tower">⚰️ dirt</span>` : ''}
           ${(p.stuck || []).map(s => `<span class="stuck-badge" title="${stuckTitle(s)}">${STUCK_ICONS[s.kind]} stuck</span>`).join('')}
         </div>
         <span class="hud-player-chevron">▼</span>
@@ -1451,15 +1454,15 @@ let rollSeenId = null;
 
 function showRollResult(state) {
   const rr = state.rollResult;
-  if (!rr) return;
   const key = `betrayal_lastRoll_${session?.code || ''}`;
   if (rollSeenId === null) {
-    // On first load, don't replay a result from before we arrived
+    // On first load, don't replay a result from before we arrived. Nothing rolled yet counts
+    // as 0, so the first roll of the game still pops up.
     const stored = localStorage.getItem(key);
-    rollSeenId = stored !== null ? Number(stored) : rr.id;
+    rollSeenId = stored !== null ? Number(stored) : (rr?.id ?? 0);
     localStorage.setItem(key, String(rollSeenId));
   }
-  if (rr.id <= rollSeenId) return;
+  if (!rr || rr.id <= rollSeenId) return;
 
   const involved = rr.showAll || rr.entries.some(e => e.playerId === session?.playerId);
   if (!involved) { rollSeenId = rr.id; localStorage.setItem(key, String(rr.id)); return; }

@@ -483,6 +483,18 @@ function stuckError(player) {
 function moveError(game, player) {
   return stuckError(player) || (game.moveLocked ? "You failed to free someone, so you can't move again this turn." : null);
 }
+// ── Grave Dirt ───────────────────────────────────────────────────────────────
+// 1 physical damage at the start of each turn, until a turn ends in one of these rooms.
+// (The card also ends when an item raises a trait; item effects aren't built yet.)
+const GRAVE_DIRT_ROOMS = ['balcony', 'gardens', 'graveyard', 'gymnasium', 'larder', 'patio', 'tower'];
+function clearGraveDirtIfMet(game, player) {
+  if (!player || !hasDebuff(player, 'grave_dirt')) return;
+  const tile = tileAt(game, player.position);
+  if (!GRAVE_DIRT_ROOMS.includes(tile?.tileId)) return;
+  player.activeDebuffs = player.activeDebuffs.filter(d => d !== 'grave_dirt');
+  addLog(game, `${player.name} ends their turn in the ${tile.tileDef.name} and is rid of the Grave Dirt.`);
+}
+
 // Moves at the start of a turn
 function startingMoves(game, player) {
   if (!hasDebuff(player, 'lights_out')) return player.stats.speed.value;
@@ -797,6 +809,7 @@ function advanceTurn(game) {
   // Tile rules that fire when a turn ends, and damage still owed (never silently dropped)
   const outgoing  = game.players.find(p => p.id === game.activePlayerId);
   clearLightsOutIfMet(game, outgoing);
+  clearGraveDirtIfMet(game, outgoing);
   const endDamage = applyEndOfTurnTileEffects(game, outgoing);
   const owed = [game.pendingDamage, ...(game.damageQueue || [])].filter(Boolean);
   if (endDamage) owed.push(endDamage);
@@ -823,8 +836,25 @@ function advanceTurn(game) {
   game.freeAttempts       = [];
   game.moveLocked         = false;
   game.startedStuck       = false;
+  game.startingTurn       = null;
   game.turnNumber        += 1;
   addLog(game, `It is now ${next.name}'s turn.`);
+}
+
+// Start the active explorer's turn, once anything that happens before it is done. Returns their moves.
+function beginTurn(game, player) {
+  game.startingTurn = null;
+  for (const kind of stuckKinds(player)) {
+    if ((player.stuckFails?.[kind] || 0) < FREE_MAX_FAILS) continue;
+    clearStuck(player, kind);
+    addLog(game, `After ${FREE_MAX_FAILS} failed attempts, ${player.name} finally breaks free (${STUCK[kind].label}).`);
+  }
+  game.startedStuck   = stuckKinds(player).length > 0;
+  const moves = game.startedStuck ? 0 : startingMoves(game, player);
+  game.movesRemaining = moves;
+  game.pendingCard    = null;
+  addLog(game, `${player.name} starts their turn — ${moves} move${moves!==1?'s':''}.`);
+  return moves;
 }
 
 function publicState(game) {
@@ -1600,17 +1630,16 @@ io.on('connection', (socket) => {
     if (game.movesRemaining !== null)      return callback({ok:false,error:'Already started your turn.'});
     if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
     if (hasDebuff(player, 'lights_out') && player.items.includes('candle')) clearLightsOutIfMet(game, player);
-    for (const kind of stuckKinds(player)) {
-      if ((player.stuckFails?.[kind] || 0) < FREE_MAX_FAILS) continue;
-      clearStuck(player, kind);
-      addLog(game, `After ${FREE_MAX_FAILS} failed attempts, ${player.name} finally breaks free (${STUCK[kind].label}).`);
-    }
-    game.startedStuck = stuckKinds(player).length > 0;
-    const moves = game.startedStuck ? 0 : startingMoves(game, player);
-    game.movesRemaining = moves;
-    game.pendingCard = null;
     touchGame(game);
-    addLog(game, `${player.name} starts their turn — ${moves} move${moves!==1?'s':''}.`);
+    let moves = null;
+    if (hasDebuff(player, 'grave_dirt')) {
+      // The damage comes first and may lower Speed; applyDamage starts the turn once it's taken
+      game.startingTurn = player.id;
+      queueDamage(game, { playerId: player.id, type: 'physical', amount: 1, remaining: 1 });
+      addLog(game, `Grave Dirt: ${player.name} takes 1 physical damage at the start of their turn.`);
+    } else {
+      moves = beginTurn(game, player);
+    }
     callback({ok:true,moves});
     broadcastState(game);
     saveGame(game);
@@ -2600,6 +2629,7 @@ io.on('connection', (socket) => {
     addLog(game, `${player.name} takes 1 ${stat} damage (now ${result.newValue}).`);
     if (result.died) { checkDeath(game, player); releaseDamage(game); }
     else if (pd.remaining <= 0) { releaseDamage(game); }
+    if (game.startingTurn === player.id && !game.pendingDamage) beginTurn(game, player);
     touchGame(game); saveGame(game);
     callback({ok:true});
     broadcastState(game);
@@ -2614,6 +2644,10 @@ io.on('connection', (socket) => {
     if (game.pendingCard)   return callback({ok:false,error:`Resolve the ${game.pendingCard.cardType} card first.`});
     if (game.pendingDamage) return callback({ok:false,error:'Resolve pending damage first.'});
     if (game.pendingSequence) return callback({ok:false,error:'Finish the current step first.'});
+
+    // Ending an unstarted turn would dodge the damage
+    if (game.movesRemaining === null && hasDebuff(player, 'grave_dirt'))
+      return callback({ok:false,error:'Start your turn first: the Grave Dirt deals its damage.'});
 
     // Can't end turn on the Coal Chute — should never happen due to teleport, but safety check
     const pos = player.position;
