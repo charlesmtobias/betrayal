@@ -3,7 +3,7 @@
 Browser multiplayer clone of *Betrayal at House on the Hill* (2nd edition, 2010) for Charles and friends.
 Hosted on his home Ubuntu server: Docker → Nginx (Socket.IO proxy) → Cloudflare, at betrayal.tobias.casa.
 Priority: get **exploration** fully right before touching the haunt. Work in small slices, avoid rework.
-Charles tests manually (declined a headless harness). Rulebook, Secrets of Survival and Traitor's Handbook PDFs are the source of truth; ask him when rules are unclear.
+Charles tests manually (declined a headless harness). Rulebook, Secrets of Survival and Traitor's Handbook PDFs (in `guides/`, git-ignored: copyrighted, never commit them) are the source of truth; ask him when rules are unclear.
 
 ## Run / deploy
 - Local: `npm install && npm start` (port 3000, or PORT env).
@@ -51,18 +51,26 @@ Armor, Amulet, Bell (traits only), Candle, Bell+Book+Candle, Idol, Angel Feather
 - `checkMusicBox` runs on every broadcast and compares the active explorer's room with `game.musicRoom`.
 - Hanged Men and Disquieting Sounds are now rolled by the player (`nextHangedRoll` chains the four rolls).
 
+## ITEMS, SLICE 3 — built, not play-tested
+Drop, trade, Pickpocket's Gloves, Dark Dice, Mask, Spirit Board, Dog, Skull; plus the exploration gaps below.
+- One action per item per turn (use, trade, drop, pick up, steal): `actItem` / `actError` (`game.itemActs`), `handError`. Dropping and picking up are any number, but all in one room each (`game.dropRoom`, `game.pickRoom`); one trade a turn (`game.traded`). The client draws `players[].itemHandling` and `pickUps`.
+- `askChoice` + `CHOICE_ACTIONS`: a question that doesn't end the turn (`pendingChoice.action`). Trades use it to ask the other explorer.
+- `sameRoom` is false across a barrier; `sameTile` ignores barriers. `checkBarrierSides` runs on every broadcast and asks anyone in a barrier room without a `barrierSide` to pick one, so a teleport only has to set it to null.
+- `needsExitRoll` covers every way of walking out of a room, links included. New ways to walk out must call it.
+- `changeTraits` remembers gains past the top of a track (`player.over`), so losing the card takes only what was gained.
+- It Is Meant to Be: `player.savedRoll` (limited to what the dice can show); the peek is sent only in the answer to `game:peek`. Never put a stack's contents or the Spirit Board's tile in the public state or log.
+- "Adjacent" means sharing a side, doors or not (`adjacentRooms`).
+
 ## OPEN
+- Rulebook differences found, for Charles to decide: the haunt roll belongs at the END of the turn (now made as the omen is resolved), and after drawing a card you may still use items, trade and so on (now the turn ends when the card is resolved).
+- Dog simplifications: one trip a turn either fetches or carries one item, not both; it doesn't use Secret Passages. A Secret Passage token in a barrier room should stay on one side; now it works from both.
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
-- Items, slice 3: weapons, Dynamite and omen once-per-turn abilities. Also unbuilt: Dark Dice, Pickpocket's Gloves, Bottle and the Bell's roll (after the haunt).
-- Rules questions for Charles on items: Smelling Salts work on an explorer in any room (the card names no room); healing items only on your own turn; used cards go to `game.usedItems` and never return to the deck (Whoops!/Image in the Mirror do shuffle theirs back); a used Adrenaline Shot waits for your next trait roll, even on a later turn (same for the Idol and Angel Feather); the Amulet's and Bell's traits are gained again by whoever picks them up; carrying the open Music Box into a room doesn't make the holder roll, only starting a turn with it does; reroll items and the Angel Feather don't work on damage dice.
-- Rules question for Charles: does leaving via passage/stairs count as "exiting" for Attic/Junk Room?
+- Items for the haunt: weapons, Dynamite, Ring, Crystal Ball, Bottle and the Bell's roll.
+- Rules confirmed by Charles: Smelling Salts need the same room; used cards never return to the deck; whoever picks up a card that gives traits gains them; Shrieking Wind can take an omen, but not a companion; leaving by passage or stairs still needs the exit roll.
+- Rules questions for Charles on items: healing items only on your own turn; a used Adrenaline Shot waits for your next trait roll, even on a later turn (same for the Idol and Angel Feather); carrying the open Music Box into a room doesn't make the holder roll, only starting a turn with it does; reroll items and the Angel Feather don't work on damage dice.
 - Lobbies are not saved (only started games are), so a redeploy ends any game still in the lobby. Players get a message and go back to the start screen.
 - Rules question for Charles: can another player's event (Mystic Slide, Beckoning) move a stuck explorer? Currently yes, and they stay stuck.
-- Picking up items is built (`game:pickUp`, free, any number, own turn, same room). Dropping or trading items by choice is not. Rules question for Charles: does the Book / Holy Symbol give its 2 points to whoever picks it up? Currently yes (`TRAITS_WITH_ITEM`).
-- Mists from the Walls: the extra damage dice in event rooms (`bonus_if_event_room`) are ignored.
-- Rules question for Charles: Shrieking Wind lets you lose a droppable omen as "one of your items"; is that right?
-- Teleport/card landing in a barrier room (incl. Mystic Slide) skips the "choose side" roll. Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
-- It Is Meant to Be choice flow needs another pass.
+- Coal Chute excluded from Slide's "rooms below". If basement stack empties, faller lands in Basement Landing instead of choosing.
 - Beckoning "second player not prompted" never reproduced (probably stale tab).
 - Charles's CSV still lists Stairs from Basement doors N,S (data fix on his side; regeneration would reintroduce it).
 - Ideas: character profile pictures; artwork and a new look for the start, character and lobby screens (still the old dark green).

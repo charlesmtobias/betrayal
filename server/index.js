@@ -241,6 +241,18 @@ function owedRoll(game, player) {
   return null;
 }
 
+// Leaving some rooms needs a roll, whichever way you leave: by a door, a Secret Passage or Secret Stairs.
+// Returns true if the explorer has to roll first. `after` says how to carry on: { retryMove } for the
+// client to repeat a move, or { resume: { event, args, seq } } for the server to repeat a request.
+function needsExitRoll(game, player, after) {
+  const tile = tileAt(game, player.position), cfg = EXIT_ROLLS[tile?.tileId], tileKey = `${player.position.x},${player.position.y}`;
+  const done = game.exitRollDone?.playerId === player.id && game.exitRollDone.tileKey === tileKey;
+  if (!cfg || done || (cfg.medallion && player.items.includes('omen_medallion'))) return false;
+  game.pendingSequence = { type: 'exit_roll', step: 'roll', playerId: player.id, tileKey,
+    tileName: tile.tileDef.name, stat: cfg.stat, target: cfg.target, lose: cfg.lose, ...after };
+  return true;
+}
+
 // ── Making a roll ────────────────────────────────────────────────────────────
 // Every roll an explorer makes goes through here (damage dice are the exception). Items used
 // beforehand change it: Adrenaline Shot, Idol, Angel Feather. If an item could still reroll it,
@@ -252,9 +264,11 @@ function makeRoll(game, player, spec) {
   let r = player.heldRoll;
   if (r?.kept) player.heldRoll = null;
   else {
-    const called = player.calledTotal ?? null;
-    player.calledTotal = null;
-    r = { stat: spec.stat || null, dice: spec.dice, note: spec.note || '', title: spec.title, need: spec.need || '', called,
+    // A saved roll can't be more than these dice could show
+    const called = player.calledTotal == null ? null : player.calledName ? Math.min(player.calledTotal, spec.dice * 2) : player.calledTotal;
+    const calledName = called === null ? null : player.calledName || 'Angel Feather';
+    player.calledTotal = null; player.calledName = null;
+    r = { stat: spec.stat || null, dice: spec.dice, note: spec.note || '', title: spec.title, need: spec.need || '', called, calledName,
       rolls: called === null ? rollDice(spec.dice).rolls : [], bonus: spec.stat ? player.rollBonus || 0 : 0 };
     if (spec.stat) player.rollBonus = 0;
     if (spec.idol) player.extraDice = 0;
@@ -264,11 +278,11 @@ function makeRoll(game, player, spec) {
       return null;
     }
   }
-  const { stat, dice, note, called, rolls, bonus } = r;
-  const extra = [called !== null && 'Angel Feather', bonus && bonusText(bonus)].filter(Boolean).join(', ');
+  const { stat, dice, note, calledName, rolls, bonus } = r;
+  const extra = [calledName, bonus && bonusText(bonus)].filter(Boolean).join(', ');
   const tag   = [note, extra].filter(Boolean).join(', ');
-  return { rolls, total: heldTotal(r), bonus, called, dice, note,
-    diceList: called !== null ? 'Angel Feather' : rolls.join(', '),
+  return { rolls, total: heldTotal(r), bonus, called: calledName, dice, note,
+    diceList: calledName || rolls.join(', '),
     label: (stat ? `${capWord(stat)} (${diceText(dice, note)})` : diceText(dice, note)) + (extra ? `, ${extra}` : ''),
     tag: tag ? ` [${tag}]` : '' };
 }
@@ -277,7 +291,7 @@ const heldTotal = (r) => (r.called ?? r.rolls.reduce((a, b) => a + b, 0)) + r.bo
 const rollTrait = (game, player, stat, title, need) => makeRoll(game, player, { stat, ...traitDice(game, player, stat), title, need, idol: true });
 // Items that can reroll dice this explorer has just rolled
 function rerollItems(game, player) {
-  return ['rabbits_foot', 'lucky_stone'].filter(id => player.items.includes(id) &&
+  return ['rabbits_foot', 'lucky_stone'].filter(id => player.items.includes(id) && !game.itemActs?.[id] &&
     (id !== 'rabbits_foot' || (player.id === game.activePlayerId && !game.itemsUsed?.includes(id))));
 }
 function pauseForReroll(game, player, event, args, callback) {
@@ -852,6 +866,7 @@ function addLog(game, msg) {
 
 const capWord = (w) => (w || '').charAt(0).toUpperCase() + (w || '').slice(1);
 
+const cardRules = (id) => [...CARD_DATA.items, ...CARD_DATA.omens].find(c => c.id === id)?.rules || '';
 function cardName(id) {
   return (CARD_DATA.items.find(c => c.id === id) || CARD_DATA.omens.find(c => c.id === id) || {}).name || id;
 }
@@ -923,6 +938,10 @@ function advanceTurn(game) {
   game.tokenUsed          = [];
   game.itemsUsed          = [];
   game.musicRoom          = null;
+  game.itemActs           = {};
+  game.traded             = false;
+  game.dropRoom           = null;
+  game.pickRoom           = null;
   game.freeAttempts       = [];
   game.moveLocked         = false;
   game.startedStuck       = false;
@@ -948,6 +967,12 @@ function beginTurn(game, player) {
   return moves;
 }
 
+const canUseSaved = (game, player) => player.savedRoll != null && player.calledTotal == null && (!!owedRoll(game, player) || !useError(game, player));
+// "You can take ALL of it as physical": only before any of it has been taken
+const skullWorks  = (game, player) => {
+  const pd = game.pendingDamage;
+  return !!pd && pd.playerId === player.id && pd.type === 'mental' && pd.remaining === pd.amount && player.items.includes('omen_skull');
+};
 // Live dice for a roll by one explorer (the Idol can still change them)
 function singleDice(game) {
   const per = game.pendingEventRoll, roller = game.players.find(p => p.id === per.playerId);
@@ -986,7 +1011,7 @@ function publicState(game) {
       : null,
     pendingChoice:      game.pendingChoice
       ? { playerId: game.pendingChoice.playerId, prompt: game.pendingChoice.prompt,
-          choices: game.pendingChoice.choices }
+          choices: game.pendingChoice.choices, tradeFrom: game.pendingChoice.action?.kind === 'trade' ? game.pendingChoice.action.from : null }
       : null,
     pendingItemDiscard: game.pendingItemDiscard
       ? { playerId: game.pendingItemDiscard.playerId, mode: game.pendingItemDiscard.mode || 'discard',
@@ -1007,6 +1032,13 @@ function publicState(game) {
       isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
       rollBonus:     p.rollBonus || 0,
       calledTotal:   p.calledTotal ?? null,
+      calledName:    p.calledName || 'Angel Feather',
+      savedRoll:     p.savedRoll ?? null,
+      canUseSaved:   canUseSaved(game, p),
+      skullWorks:    skullWorks(game, p),
+      barrierSide:   p.barrierSide || null,
+      pickUps:       pickUps(game, p),
+      itemHandling:  Object.fromEntries(p.items.map(id => [id, itemHandling(game, p, id)])),
       extraDice:     p.extraDice || 0,
       owedRoll:      owedRoll(game, p),
       heldRoll:      p.heldRoll ? { title: p.heldRoll.title, need: p.heldRoll.need, rolls: p.heldRoll.rolls, bonus: p.heldRoll.bonus,
@@ -1033,7 +1065,7 @@ function checkMusicBox(game) {
   if (!game.musicOpen) return;
   // Carrying it into a room isn't entering the Music Box's room, so the holder only rolls at the start
   const holder = game.players.find(q => q.status === 'alive' && q.items.includes('music_box'));
-  const here   = holder ? (holder.id === p.id ? starting : sameRoom(holder, p))
+  const here   = holder ? (holder.id === p.id ? starting : sameTile(holder, p))
                         : (tileAt(game, p.position)?.droppedItems || []).includes('music_box');
   if (!here) return;
   game.pendingSequence = { type: 'music_box', step: 'roll', playerId: p.id };
@@ -1044,6 +1076,7 @@ const busy = (game) => !!(game.pendingCard || game.pendingSequence || game.pendi
   game.pendingChoice || game.pendingItemDiscard || game.players.some(p => p.heldRoll && !p.heldRoll.kept));
 
 function broadcastState(game) {
+  checkBarrierSides(game);
   checkMusicBox(game);
  io.to(game.code).emit('game:state', publicState(game));
 }
@@ -1232,11 +1265,13 @@ function nearestPlayer(game, player) {
 // what it returns, and `game:useItem` checks it again.
 const startIndex = (p, stat) => CHARACTERS[p.character].startIdx[stat];
 const belowStart = (p, stat) => Math.max(0, startIndex(p, stat) - p.stats[stat].index);
-const sameRoom   = (a, b) => a.position.floor === b.position.floor && a.position.x === b.position.x && a.position.y === b.position.y;
+const sameTile   = (a, b) => a.position.floor === b.position.floor && a.position.x === b.position.x && a.position.y === b.position.y;
+// Explorers on opposite sides of a barrier can't do anything with each other (rulebook p.7)
+const sameRoom   = (a, b) => sameTile(a, b) && !(a.barrierSide && b.barrierSide && a.barrierSide !== b.barrierSide);
 const PHYSICAL   = ['speed', 'might'];
 
 const HEAL_ITEMS = {
-  salts:         { stats: ['knowledge'], anywhere: true, none: "Nobody's Knowledge is below its starting value." },
+  salts:         { stats: ['knowledge'], none: "Nobody in this room has Knowledge below its starting value." },
   healing_salve: { stats: PHYSICAL, none: "Nobody in this room has Might or Speed below its starting value." },
   medical_kit:   { stats: PHYSICAL, none: "Nobody in this room has Might or Speed below its starting value.", oncePerTurn: true },
 };
@@ -1248,8 +1283,15 @@ function useError(game, player) {
   if (busy(game))                        return 'Finish the current step first.';
   return null;
 }
-// null for an item without a use of its own; otherwise { label, error } or { label, targets }
+// One action per item each turn: use, trade, drop, pick up or steal (rulebook p.11)
+const actItem  = (game, itemId, did) => { (game.itemActs = game.itemActs || {})[itemId] = did; };
+const actError = (game, itemId) => game.itemActs?.[itemId] ? `You already ${game.itemActs[itemId]} this item this turn.` : null;
+// null for an item without a use of its own; otherwise { label, error }, { label, targets } or { label, numbers }
 function itemUse(game, player, itemId) {
+  const use = baseItemUse(game, player, itemId), error = use && actError(game, itemId);
+  return error ? { label: use.label, error } : use;
+}
+function baseItemUse(game, player, itemId) {
   // Used before a roll: on the prompt, or beforehand on your own turn
   const owed = owedRoll(game, player), used = game.itemsUsed?.includes(itemId);
   if (itemId === 'adrenaline') {
@@ -1273,6 +1315,28 @@ function itemUse(game, player, itemId) {
   if (itemId === 'lucky_stone')  return { label: '', error: 'You can use this right after you roll.' };
   if (itemId === 'music_box')    return { label: game.musicOpen ? 'Close the Music Box' : 'Open the Music Box',
     error: useError(game, player) || stuckError(player) || (used ? 'Already used this turn.' : null) };
+  const yours = useError(game, player) || stuckError(player), oncePer = yours || (used ? 'Already used this turn.' : null);
+  if (itemId === 'dark_dice') return { label: 'Roll the Dark Dice (3 dice)', error: oncePer };
+  if (itemId === 'omen_mask') return { label: `${player.maskOn ? 'Take off' : 'Put on'} the Mask (Sanity 4+)`, error: oncePer };
+  if (itemId === 'omen_spirit_board') return { label: 'Look at the top room tile',
+    error: oncePer || (game.movedThisTurn ? 'You can only use this before you move.' : !game.decks.tiles.length ? 'There are no room tiles left.' : null) };
+  if (itemId === 'gloves') {
+    if (yours) return { label: 'Take an item', error: yours };
+    const targets = game.players.filter(p => p.id !== player.id && p.status === 'alive' && sameRoom(p, player)).flatMap(p =>
+      p.items.filter(canSteal).map(id => ({ id: `${p.id}:${id}`, label: `Take ${p.name}'s ${cardName(id)}`, detail: 'Uses up the gloves' })));
+    return { label: 'Take an item', error: targets.length ? null : 'Nobody in this room has an item you can take.', targets };
+  }
+  if (itemId === 'omen_dog') {
+    if (oncePer) return { label: 'Send the Dog', error: oncePer };
+    const rooms = dogRooms(game, player);
+    if (!rooms.length) return { label: 'Send the Dog', error: "The Dog can't get to another room from here." };
+    const targets = [
+      ...rooms.flatMap(({ tile, steps }) => (tile.droppedItems || []).filter(id => !actError(game, id))
+        .map(id => ({ id: `take:${id}`, label: `Fetch the ${cardName(id)}`, detail: `${tile.tileDef.name}, ${steps} room${steps > 1 ? 's' : ''} away` }))),
+      ...player.items.filter(id => !handError(game, id)).map(id => ({ id: `leave:${id}`, label: `Carry the ${cardName(id)} to a room`, detail: 'You choose the room next' })),
+    ];
+    return { label: 'Send the Dog', error: targets.length ? null : 'There is nothing for the Dog to fetch or carry.', targets };
+  }
   const heal = HEAL_ITEMS[itemId];
   if (!heal && itemId !== 'puzzle_box') return null;
   const once  = !heal || heal.oncePerTurn;
@@ -1281,11 +1345,178 @@ function itemUse(game, player, itemId) {
     (once && used ? 'Already used this turn.' : null);
   if (error || !heal) return { label, error };
   const targets = game.players
-    .filter(p => p.status === 'alive' && (heal.anywhere || sameRoom(p, player)) && heal.stats.some(s => belowStart(p, s)))
+    .filter(p => p.status === 'alive' && sameRoom(p, player) && heal.stats.some(s => belowStart(p, s)))
     .map(p => ({ id: p.id, detail: heal.stats.filter(s => belowStart(p, s))
       .map(s => `${capWord(s)} ${belowStart(p, s)} step${belowStart(p, s) > 1 ? 's' : ''}`).join(', ') + ' below start' }));
   return targets.length ? { label, error: null, targets } : { label, error: heal.none };
 }
+const canSteal = (id) => id !== 'armor' && (canDrop(id) || id === 'blood_dagger');
+// Why this item can't be handed over or put down now, whoever does it
+const handError = (game, itemId) => !canDrop(itemId) ? "This card can't be dropped or traded."
+  : actError(game, itemId) || (game.itemsUsed?.includes(itemId) ? 'You already used this item this turn.' : null);
+// What this explorer can do with a card besides using it. Dropping and picking up are one action
+// each per turn, so all of it has to happen in one room.
+function itemHandling(game, player, itemId) {
+  const error = useError(game, player) || stuckError(player) || handError(game, itemId);
+  const canGive = !handError(game, itemId);   // someone else can ask for it in a trade
+  if (error) return { drop: false, trade: [], canGive, error };
+  const room = tileAt(game, player.position)?.tileId;
+  return {
+    drop: !game.dropRoom || game.dropRoom === room,
+    trade: game.traded ? [] : game.players.filter(p => p.id !== player.id && p.status === 'alive' && p.connected && sameRoom(p, player)).map(p => p.id),
+    canGive, error: null,
+  };
+}
+// Items on the floor this explorer can pick up now
+function pickUps(game, player) {
+  const tile = tileAt(game, player.position);
+  if (useError(game, player) || stuckError(player) || (game.pickRoom && game.pickRoom !== tile?.tileId)) return [];
+  return (tile?.droppedItems || []).filter(id => !actError(game, id));
+}
+// Rooms the Dog can reach: up to 6 away by doors and stairs, never through a room that needs a roll
+function dogRooms(game, player) {
+  const barred = (t) => BARRIER_ROLLS[t.tileId] || EXIT_ROLLS[t.tileId] || ['coal_chute', 'mystic_elevator'].includes(t.tileId);
+  const start = tileAt(game, player.position), found = [], seen = new Set([start]);
+  if (!start || barred(start)) return found;
+  const pairs = [['grand_staircase', 'upper_landing'], ['foyer', 'basement_stairs'], game.links?.secret_stairs || []];
+  let ring = [start];
+  for (let steps = 1; steps <= 6 && ring.length; steps++) {
+    ring = [...new Set(ring.flatMap(t => [
+      ...t.placedDoors.map(dir => {
+        const nb = neighbourCoord(t.x, t.y, dir), next = game.board[t.floor][`${nb.x},${nb.y}`];
+        return next?.placedDoors.includes(opposite(dir)) ? next : null;
+      }),
+      ...pairs.filter(p => p.includes(t.tileId)).map(p => findTileObj(game, p.find(id => id !== t.tileId))),
+    ]))].filter(t => t && !seen.has(t) && !barred(t));
+    ring.forEach(t => { seen.add(t); found.push({ tile: t, steps }); });
+  }
+  return found;
+}
+// Rooms that share a side with this one; doors don't matter (rulebook glossary, "adjacent")
+function adjacentRooms(game, tile) {
+  return ['north', 'east', 'south', 'west'].map(d => neighbourCoord(tile.x, tile.y, d))
+    .map(nb => game.board[tile.floor][`${nb.x},${nb.y}`]).filter(Boolean);
+}
+// An effect puts an explorer in a room. Landing in a barrier room asks for a side (checkBarrierSides).
+function moveByEffect(game, player, tile) {
+  const slide = tile.tileId === 'coal_chute' ? findTileObj(game, 'basement_landing') : null;
+  const to = slide || tile;
+  player.position = { floor: to.floor, x: to.x, y: to.y };
+  player.barrierSide = null;
+  addLog(game, `${player.name} moves to the ${tile.tileDef.name}${slide ? ' and slides down to the Basement Landing' : ''}.`);
+  if (player.id !== game.activePlayerId) return;
+  game.movedThisTurn = true;
+  game.exitRollDone  = null;
+  if (to.tileId === 'mystic_elevator' && !game.elevatorUsed) {
+    game.elevatorUsed = true;
+    game.pendingSequence = { type: 'elevator', step: 'roll', playerId: player.id, tileKey: `${to.x},${to.y}`, fromFloor: to.floor, endTurnAfter: false };
+  }
+}
+
+// ── Choices that don't end the turn by themselves ────────────────────────────
+// `pendingChoice.action` = { kind, ...what the answer needs, endsTurn }. Answers come in through game:eventChoice.
+function askChoice(game, player, prompt, choices, action) {
+  game.pendingChoice = { playerId: player.id, prompt, choices, action, cardName: '' };
+}
+const CHOICE_ACTIONS = {
+  trait: (game, player, a, stat) => raiseTrait(game, player, stat, 1),
+  side: (game, player, a, side) => {
+    player.barrierSide = side;
+    addLog(game, `${player.name} is on the ${side} side of the ${tileAt(game, player.position).tileDef.name}.`);
+  },
+  join: (game, player, a, id) => {
+    const q = game.players.find(p => p.id === id);
+    moveByEffect(game, player, tileAt(game, q.position));
+    if (sameTile(player, q)) player.barrierSide = q.barrierSide || null;   // "the location of" that explorer
+  },
+  step: (game, player, a, tileId) => moveByEffect(game, player, findTileObj(game, tileId)),
+  push: (game, player, a, choice) => {
+    const [id, tileId] = choice.split(':');
+    moveByEffect(game, game.players.find(p => p.id === id), findTileObj(game, tileId));
+  },
+  dog_leave: (game, player, a, tileId) => {
+    if (tileId === 'cancel') return;
+    const tile = findTileObj(game, tileId);
+    (game.itemsUsed = game.itemsUsed || []).push('omen_dog');
+    actItem(game, a.itemId, 'dropped');
+    (tile.droppedItems = tile.droppedItems || []).push(a.itemId);
+    addLog(game, `${player.name}'s Dog leaves the ${cardName(a.itemId)} in the ${tile.tileDef.name}.`);
+    loseItem(game, player, a.itemId);
+  },
+  trade: (game, player, a, answer) => {
+    const from = game.players.find(p => p.id === a.from);
+    if (answer !== 'yes') return addLog(game, `${player.name} turns down the trade.`);
+    game.traded = true;
+    addLog(game, `${from.name} gives ${player.name} the ${cardName(a.itemId)}${a.wantId ? ` for the ${cardName(a.wantId)}` : ''}.`);
+    for (const id of [a.itemId, a.wantId]) if (id) actItem(game, id, 'traded');
+    loseItem(game, from, a.itemId);
+    if (a.wantId) loseItem(game, player, a.wantId);
+    gainItem(game, player, a.itemId);
+    if (a.wantId) gainItem(game, from, a.wantId);
+  },
+  stack: (game, player, a, stack) => {
+    game.pendingSequence = { type: 'peek', step: 'order', playerId: player.id, stack };
+    addLog(game, `${player.name} looks at the top of the ${STACK_NAMES[stack]} stack.`);
+  },
+};
+const STACK_NAMES = { tiles: 'room', event: 'event', item: 'item', omen: 'omen' };
+// What the player looking at a stack sees. Only ever sent to them, never in the public state.
+function describeTop(stack, id) {
+  if (stack !== 'tiles') { const c = CARD_DATA[`${stack}s`].find(x => x.id === id); return { id, name: c.name, text: c.rules }; }
+  const t = findTileDef(id);
+  return { id, name: t.name, text: [`Floors: ${t.floors.join(', ')}.`, t.cardType && `Symbol: ${t.cardType}.`, t.rulesText].filter(Boolean).join(' ') };
+}
+// Whoever is in a barrier room without a side (a card or tile put them there) chooses one. Checked on
+// every broadcast, like the Music Box, so no way of landing there can be missed.
+function checkBarrierSides(game) {
+  if (game.phase !== 'exploration' || busy(game)) return;
+  const p = game.players.find(q => q.status === 'alive' && !q.barrierSide && BARRIER_ROLLS[tileAt(game, q.position)?.tileId]);
+  if (!p) return;
+  const tile = tileAt(game, p.position);
+  askChoice(game, p, `You land in the ${tile.tileDef.name}. Which side of the barrier are you on?`, tile.placedDoors.map(dir => {
+    const nb = neighbourCoord(tile.x, tile.y, dir), next = game.board[tile.floor][`${nb.x},${nb.y}`];
+    return { id: dir, label: `${capWord(dir)} side${next ? `, next to the ${next.tileDef.name}` : ''}` };
+  }), { kind: 'side' });
+  saveGame(game);
+}
+
+// The Dark Dice, by total. Returns what happened, for the roll pop-up.
+function darkDice(game, player, total) {
+  const others = game.players.filter(p => p.id !== player.id && p.status === 'alive');
+  const here   = tileAt(game, player.position);
+  if (total >= 6) {
+    const far = others.filter(p => !sameTile(p, player) && !(game.hauntTriggered && p.isTraitor));
+    if (!far.length) return 'Everyone is already here.';
+    askChoice(game, player, 'Dark Dice: move to which explorer?', far.map(p => ({ id: p.id, label: `${p.name}, ${tileAt(game, p.position)?.tileDef.name}` })), { kind: 'join' });
+    return 'Move to another explorer.';
+  }
+  const rooms = here ? adjacentRooms(game, here) : [];
+  if (total === 5) {
+    const near = others.filter(p => sameRoom(p, player));
+    if (!near.length || !rooms.length) return 'There is nobody here to move, or nowhere to move them.';
+    askChoice(game, player, 'Dark Dice: move which explorer, and where?', near.flatMap(p => rooms.map(t => ({ id: `${p.id}:${t.tileId}`, label: `${p.name} to the ${t.tileDef.name}` }))), { kind: 'push' });
+    return 'Move someone here into an adjacent room.';
+  }
+  if (total === 3) {
+    if (!rooms.length) return 'There is no adjacent room.';
+    askChoice(game, player, 'Dark Dice: move to which adjacent room?', rooms.map(t => ({ id: t.tileId, label: t.tileDef.name })), { kind: 'step' });
+    return 'Move into an adjacent room.';
+  }
+  if (total === 4 || total === 2) {
+    const kind = total === 4 ? 'physical' : 'mental', stats = total === 4 ? PHYSICAL : ['sanity', 'knowledge'];
+    askChoice(game, player, `Dark Dice: gain 1 in which ${kind} trait?`, stats.map(s => ({ id: s, label: `${capWord(s)} (now ${player.stats[s].value})` })), { kind: 'trait' });
+    return `Gain 1 in a ${kind} trait.`;
+  }
+  if (total === 1) {
+    applyStatEffect(game, player, { type: 'draw_event' });
+    return 'Draw an event card.';
+  }
+  for (const s of Object.keys(player.stats)) if (player.stats[s].index > 1) adjustStat(player, s, 1 - player.stats[s].index, game.hauntTriggered);
+  useUp(game, player, 'dark_dice');
+  addLog(game, `All of ${player.name}'s traits drop to their lowest value, and the Dark Dice are gone.`);
+  return 'All traits drop to their lowest value. The Dark Dice are gone.';
+}
+
 function useUp(game, player, itemId) {
   loseItem(game, player, itemId);
   (game.usedItems = game.usedItems || []).push(itemId);   // the discard pile
@@ -1334,33 +1565,44 @@ const TRAITS_WITH_ITEM = {
 };
 const TRIO = ['bell', 'omen_book', 'candle'], TRIO_NAME = 'Bell, Book, and Candle';
 const TRIO_TRAITS = { might: 2, speed: 2, knowledge: 2, sanity: 2 };
-// sign 1 gives the traits, -1 takes them away
-function changeTraits(game, player, traits, sign, source) {
-  const parts = Object.entries(traits).map(([stat, n]) => {
-    adjustStat(player, stat, n * sign, game.hauntTriggered);
-    return `${n * sign > 0 ? 'gains' : 'loses'} ${Math.abs(n)} ${capWord(stat)}`;
-  });
-  addLog(game, `${player.name} ${parts.join(', ')} (${source}).`);
+// sign 1 gives the traits, -1 takes them away. A gain that would go past the top of a track is
+// remembered under `key`, and isn't taken away later (rulebook p.11, "over the top").
+function changeTraits(game, player, traits, sign, source, key) {
+  const over = (player.over = player.over || {}), parts = [];
+  for (const [stat, n] of Object.entries(traits)) {
+    const want = sign > 0 ? n : -n + (n > 0 ? over[key]?.[stat] || 0 : 0), before = player.stats[stat].index;
+    if (want) adjustStat(player, stat, want, game.hauntTriggered);
+    if (sign > 0 && n > 0) (over[key] = over[key] || {})[stat] = n - (player.stats[stat].index - before);
+    if (want) parts.push(`${want > 0 ? 'gains' : 'loses'} ${Math.abs(want)} ${capWord(stat)}`);
+  }
+  if (sign < 0) delete over[key];
+  if (parts.length) addLog(game, `${player.name} ${parts.join(', ')} (${source}).`);
+}
+const MASK_TRAITS = { knowledge: 2, sanity: -2 };
+function turnMask(game, player, on) {
+  player.maskOn = on;
+  changeTraits(game, player, MASK_TRAITS, on ? 1 : -1, on ? 'puts on the Mask' : 'takes off the Mask', 'worn_mask');
 }
 // Every card that changes hands goes through these two
 function gainItem(game, player, itemId) {
   player.items.push(itemId);
   const traits = TRAITS_WITH_ITEM[itemId];
-  if (traits) changeTraits(game, player, traits.gain, 1, cardName(itemId));
+  if (traits) changeTraits(game, player, traits.gain, 1, cardName(itemId), itemId);
   const trio = !player.trio && TRIO.every(id => player.items.includes(id));
   if (trio) {
     player.trio = true;
-    changeTraits(game, player, TRIO_TRAITS, 1, TRIO_NAME);
+    changeTraits(game, player, TRIO_TRAITS, 1, TRIO_NAME, 'trio');
   }
   if (trio || (traits && isItemCard(itemId))) clearGraveDirt(game, player);
 }
 function loseItem(game, player, itemId) {
   player.items.splice(player.items.indexOf(itemId), 1);
   const traits = TRAITS_WITH_ITEM[itemId];
-  if (traits) changeTraits(game, player, traits.lose || traits.gain, -1, `lost the ${cardName(itemId)}`);
+  if (traits) changeTraits(game, player, traits.lose || traits.gain, -1, `lost the ${cardName(itemId)}`, itemId);
+  if (itemId === 'omen_mask' && player.maskOn) turnMask(game, player, false);
   if (player.trio && TRIO.includes(itemId)) {
     player.trio = false;
-    changeTraits(game, player, TRIO_TRAITS, -1, `no longer has the ${TRIO_NAME}`);
+    changeTraits(game, player, TRIO_TRAITS, -1, `no longer has the ${TRIO_NAME}`, 'trio');
   }
   checkDeath(game, player);
 }
@@ -1413,8 +1655,13 @@ function applyStatEffect(game, player, effect) {
     adjustStat(player, effect.stat, -effect.amount, game.hauntTriggered);
     addLog(game, `${player.name} loses ${effect.amount} ${effect.stat}.`);
     checkDeath(game, player);
+  } else if (effect.type === 'save_roll') {
+    player.savedRoll = effect.amount;
+    addLog(game, `${player.name} saves a ${effect.amount} for a future roll.`);
   } else if (effect.type === 'damage') {
-    dealDamage(game, player, effect.damageType || 'any', effect.damage_dice ? rollDice(effect.damage_dice).total : (effect.amount || 1));
+    // Mists from the Walls: extra dice in a room with an event symbol
+    const inEventRoom = tileAt(game, player.position)?.tileDef.cardType === 'event' ? effect.bonus_if_event_room || 0 : 0;
+    dealDamage(game, player, effect.damageType || 'any', effect.damage_dice ? rollDice(effect.damage_dice + inEventRoom).total : (effect.amount || 1));
   } else if (effect.type === 'draw_item') {
     const count = effect.count || 1;
     for (let i = 0; i < count; i++) {
@@ -1479,6 +1726,7 @@ function applyStatEffect(game, player, effect) {
     }
   } else if (effect.type === 'teleport') {
     const dest = effect.dest;
+    if (dest !== 'patio') player.barrierSide = null;
     if (dest === 'entrance_hall') {
       player.position = { floor:'ground', x:4, y:4 };
       addLog(game, `${player.name} is teleported to the Entrance Hall.`);
@@ -1566,6 +1814,17 @@ function nextHangedRoll(game, player) {
 function executeEventEffect(game, player, effects, card) {
   const cardName = typeof card === 'string' ? card : card?.name || '';
   const type = effects.type;
+
+  if (type === 'peek_stack') {
+    const stacks = Object.keys(STACK_NAMES).filter(s => game.decks[s].length);
+    askChoice(game, player, 'Look at the top 3 of which stack?', stacks.map(s => ({ id: s, label: `${capWord(STACK_NAMES[s])} stack` })), { kind: 'stack' });
+    return { needsInteraction: true, interaction: { kind: 'choice' } };
+  }
+  if (type === 'save_roll') {
+    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: null, dice: 4, note: '', cardName, drawnBy: player.id,
+      thresholds: Array.from({ length: 2 * MAX_DICE + 1 }, (_, n) => ({ min: n, max: n, effects: [{ type: 'save_roll', amount: n }] })) };
+    return { needsInteraction: true, interaction: { kind: 'roll' } };
+  }
 
   // ── auto: execute immediately, no input needed ────────────────────────
   if (type === 'mystic_slide') {
@@ -1808,6 +2067,7 @@ function executeEventEffect(game, player, effects, card) {
           if (placed) {
             if (effects.moveExplorerToNewRoom) {
               player.position = { floor, x: nb.x, y: nb.y };
+              player.barrierSide = null;
               addLog(game, `${player.name} is pulled into the new ${placed.tileDef.name}!`);
             }
             return { needsInteraction: false };
@@ -1983,8 +2243,7 @@ io.on('connection', (socket) => {
     const self = target.id === player.id;
     if (!self && stuckError(player))       return callback({ok:false,error:stuckError(player)});
     if (self && !game.startedStuck)        return callback({ok:false,error:'You can try to break free on your next turn.'});
-    const a = player.position, b = target.position;
-    if (a.floor !== b.floor || a.x !== b.x || a.y !== b.y)
+    if (!sameRoom(player, target))
       return callback({ok:false,error:`You must be in the same room as ${target.name}.`});
     if ((game.freeAttempts || []).includes(target.id))
       return callback({ok:false,error:'That was already tried this turn.'});
@@ -2029,6 +2288,7 @@ io.on('connection', (socket) => {
     if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
     if (game.movesRemaining <= 0)          return callback({ok:false,error:'No moves remaining.'});
     if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
+    if (busy(game))                        return callback({ok:false,error:'Finish the current step first.'});
 
     const { floor, x, y } = player.position;
     const tileKey = `${x},${y}`;
@@ -2041,6 +2301,7 @@ io.on('connection', (socket) => {
       const ulPos = { floor:'upper', x:4, y:2 };
       player.position = ulPos;
       game.movesRemaining -= 1;
+      game.movedThisTurn = true;
       addLog(game, `${player.name} climbed the Grand Staircase to the Upper Landing.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'upper'});
@@ -2049,6 +2310,7 @@ io.on('connection', (socket) => {
       const gsPos = { floor:'ground', x:4, y:2 };
       player.position = gsPos;
       game.movesRemaining -= 1;
+      game.movedThisTurn = true;
       addLog(game, `${player.name} descended the Grand Staircase to the Ground Floor.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'ground'});
@@ -2059,6 +2321,7 @@ io.on('connection', (socket) => {
       // Always connects to Foyer at fixed position
       player.position = { floor:'ground', x:4, y:3 };
       game.movesRemaining -= 1;
+      game.movedThisTurn = true;
       addLog(game, `${player.name} climbed the Stairs from Basement to the Foyer.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'ground'});
@@ -2069,6 +2332,7 @@ io.on('connection', (socket) => {
       if (!bsPlaced) return callback({ok:false,error:'The Stairs from Basement have not been discovered yet.'});
       player.position = { floor:'basement', x:bsPlaced.x, y:bsPlaced.y };
       game.movesRemaining -= 1;
+      game.movedThisTurn = true;
       addLog(game, `${player.name} descended through the Foyer to the Stairs from Basement.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'basement'});
@@ -2118,14 +2382,7 @@ io.on('connection', (socket) => {
     }
 
     // Exit-roll rooms: roll when you leave (Medallion holders are immune where noted)
-    const exitCfg = EXIT_ROLLS[currentTile.tileId];
-    const exitDone = game.exitRollDone && game.exitRollDone.playerId === player.id && game.exitRollDone.tileKey === curKey;
-    if (exitCfg && !exitDone && !(exitCfg.medallion && player.items.includes('omen_medallion'))) {
-      game.pendingSequence = {
-        type: 'exit_roll', step: 'roll', playerId: player.id, tileKey: curKey,
-        tileName: currentTile.tileDef.name, stat: exitCfg.stat, target: exitCfg.target, lose: exitCfg.lose,
-        retryMove: { x, y, floor: activeFloor },
-      };
+    if (needsExitRoll(game, player, { retryMove: { x, y, floor: activeFloor } })) {
       callback({ok:true, pendingSequence: game.pendingSequence});
       broadcastState(game); saveGame(game);
       return;
@@ -2368,7 +2625,9 @@ io.on('connection', (socket) => {
         return;
       }
       if (seq.step === 'result') {
-        game.pendingSequence = null;
+        game.pendingSequence = seq.resume?.seq || null;
+        if (seq.resume && player.status === 'alive')
+          return socket.listeners(seq.resume.event)[0]({ token, ...seq.resume.args }, callback);
         saveGame(game);
         callback({ok:true, step:'done', retryMove: seq.retryMove});
         broadcastState(game);
@@ -2629,6 +2888,12 @@ io.on('connection', (socket) => {
       if (choice === 'yes') {
         const dest = findTileObj(game, seq.destTileId);
         if (!dest) return callback({ok:false,error:'The other end is missing.'});
+        if (needsExitRoll(game, player, { resume: { event: 'game:sequenceChoose', args: { choice: 'yes' }, seq } })) {
+          saveGame(game);
+          callback({ok:true});
+          return broadcastState(game);
+        }
+        game.exitRollDone = null;
         player.position = { floor: dest.floor, x: dest.x, y: dest.y };
         player.barrierSide = null;
         if (game.movesRemaining !== null) game.movesRemaining = Math.max(0, game.movesRemaining - 1);
@@ -2694,12 +2959,19 @@ io.on('connection', (socket) => {
     const here = tileAt(game, player.position);
     const pair = game.links?.[kind];
     if (!here || !pair || !pair.includes(here.tileId)) return callback({ok:false,error:`There is no ${LINK_NAMES[kind]} token here.`});
-    if (game.movesRemaining < 1)           return callback({ok:false,error:'You need 1 move left to use it.'});
+    const outFree = game.exitRollDone?.playerId === player.id && game.exitRollDone.free;   // losing Speed on the way out doesn't stop you
+    if (game.movesRemaining < 1 && !outFree) return callback({ok:false,error:'You need 1 move left to use it.'});
     const dest = findTileObj(game, pair.find(id => id !== here.tileId));
     if (!dest) return callback({ok:false,error:'The other end is missing.'});
+    if (needsExitRoll(game, player, { resume: { event: 'game:useLink', args: { kind } } })) {
+      saveGame(game);
+      callback({ok:true});
+      return broadcastState(game);
+    }
+    game.exitRollDone = null;
     player.position = { floor: dest.floor, x: dest.x, y: dest.y };
     player.barrierSide = null;
-    game.movesRemaining -= 1;
+    game.movesRemaining = Math.max(0, game.movesRemaining - 1);
     game.movedThisTurn = true;
     addLog(game, `${player.name} goes through the ${LINK_NAMES[kind]} to the ${dest.tileDef.name}.`);
     touchGame(game); saveGame(game);
@@ -2741,14 +3013,124 @@ io.on('connection', (socket) => {
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (stuckError(player))                return callback({ok:false,error:stuckError(player)});
-    if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice || game.pendingItemDiscard)
-      return callback({ok:false,error:'Finish the current step first.'});
+    if (busy(game))                        return callback({ok:false,error:'Finish the current step first.'});
     const here = tileAt(game, player.position);
+    if (actError(game, itemId))            return callback({ok:false,error:actError(game, itemId)});
+    if (game.pickRoom && game.pickRoom !== here?.tileId) return callback({ok:false,error:'You already picked up items in another room this turn.'});
     const idx  = (here?.droppedItems || []).indexOf(itemId);
     if (idx === -1)                        return callback({ok:false,error:'That item is not in this room.'});
     here.droppedItems.splice(idx, 1);
+    game.pickRoom = here.tileId;
+    actItem(game, itemId, 'picked up');
     addLog(game, `${player.name} picks up the ${cardName(itemId)} in the ${here.tileDef.name}.`);
     gainItem(game, player, itemId);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Drop an item in your room (any number, in one room each turn) ──────
+  socket.on('game:dropItem', ({ token, itemId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!player.items.includes(itemId)) return callback({ok:false,error:'You do not have that item.'});
+    const can = itemHandling(game, player, itemId);
+    if (can.error) return callback({ok:false,error:can.error});
+    if (!can.drop) return callback({ok:false,error:'You already dropped items in another room this turn.'});
+    const here = tileAt(game, player.position);
+    game.dropRoom = here.tileId;
+    actItem(game, itemId, 'dropped');
+    (here.droppedItems = here.droppedItems || []).push(itemId);
+    addLog(game, `${player.name} drops the ${cardName(itemId)} in the ${here.tileDef.name}.`);
+    loseItem(game, player, itemId);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Trade: one a turn, with an explorer in your room, who has to agree ─
+  socket.on('game:offerTrade', ({ token, itemId, targetId, wantId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!player.items.includes(itemId)) return callback({ok:false,error:'You do not have that item.'});
+    const can = itemHandling(game, player, itemId);
+    if (can.error)                     return callback({ok:false,error:can.error});
+    if (game.traded)                   return callback({ok:false,error:'You already traded this turn.'});
+    if (!can.trade.includes(targetId)) return callback({ok:false,error:"You can't trade with that explorer now."});
+    const other = game.players.find(p => p.id === targetId);
+    if (wantId && (!other.items.includes(wantId) || handError(game, wantId))) return callback({ok:false,error:"You can't ask for that item."});
+    askChoice(game, other, wantId ? `${player.name} offers you the ${cardName(itemId)} for your ${cardName(wantId)}.` : `${player.name} wants to give you the ${cardName(itemId)}.`,
+      [{ id: 'yes', label: 'Accept' }, { id: 'no', label: 'No thanks' }], { kind: 'trade', from: player.id, itemId, wantId: wantId || null });
+    addLog(game, `${player.name} offers ${other.name} the ${cardName(itemId)}${wantId ? ` for the ${cardName(wantId)}` : ''}.`);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+  socket.on('game:cancelTrade', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (game.pendingChoice?.action?.from !== player.id) return callback({ok:false,error:'You have no trade on offer.'});
+    game.pendingChoice = null;
+    addLog(game, `${player.name} withdraws the trade.`);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Skull: take all of a lot of mental damage as physical ──────────────
+  socket.on('game:skullDamage', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found, pd = game.pendingDamage;
+    if (!skullWorks(game, player)) return callback({ok:false,error:"You can't use the Skull now."});
+    addLog(game, `${player.name}'s Skull turns ${pd.amount} mental damage into physical damage.`);
+    const amount = afterArmor(game, player, 'physical', pd.amount);
+    if (amount > 0) Object.assign(pd, { type: 'physical', amount, remaining: amount });
+    else {
+      releaseDamage(game);
+      if (game.startingTurn === player.id && !game.pendingDamage) beginTurn(game, player);
+    }
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── It Is Meant to Be: use the saved roll, or look at and rearrange a stack ──
+  socket.on('game:useSavedRoll', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!canUseSaved(game, player)) return callback({ok:false,error:"You can't use a saved roll now."});
+    player.calledTotal = player.savedRoll;
+    player.calledName  = 'Saved roll';
+    player.savedRoll   = null;
+    addLog(game, `${player.name} uses their saved roll of ${player.calledTotal} for their next roll.`);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+  const peeking = (game, player) => game.pendingSequence?.type === 'peek' && game.pendingSequence.playerId === player.id
+    ? game.decks[game.pendingSequence.stack].slice(0, 3) : null;
+  socket.on('game:peek', ({ token }, callback) => {
+    const found = getPlayerByToken(token);
+    const top   = found && peeking(found.game, found.player);
+    if (!top) return callback({ok:false,error:'You are not looking at a stack.'});
+    callback({ok:true, cards: top.map(id => describeTop(found.game.pendingSequence.stack, id))});
+  });
+  socket.on('game:peekOrder', ({ token, order }, callback) => {
+    const found = getPlayerByToken(token);
+    const top   = found && peeking(found.game, found.player);
+    if (!top) return callback({ok:false,error:'You are not looking at a stack.'});
+    const { game, player } = found;
+    if (!Array.isArray(order) || order.length !== top.length || top.some(id => !order.includes(id)))
+      return callback({ok:false,error:'Put the same cards back.'});
+    game.decks[game.pendingSequence.stack].splice(0, top.length, ...order);
+    game.pendingSequence = null;
+    addLog(game, `${player.name} puts them back.`);
+    advanceTurn(game);
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -2802,10 +3184,54 @@ io.on('connection', (socket) => {
       return callback({ok:false,error:"You can't use it on that explorer."});
     if (use.numbers && !use.numbers.includes(number))
       return callback({ok:false,error:'Pick a number from 0 to 8.'});
-    const target = use.targets ? game.players.find(p => p.id === targetId) : player;
+    const target = (use.targets && game.players.find(p => p.id === targetId)) || player;
     const onWhom = target.id === player.id ? '' : ` on ${target.name}`;
 
-    if (itemId === 'adrenaline') {
+    let secret;   // only this player gets to see it
+    if (itemId === 'dark_dice') {
+      const roll = makeRoll(game, player, player.heldRoll || { dice: 3, title: 'Dark Dice', need: cardRules(itemId) });
+      if (!roll) return pauseForReroll(game, player, 'game:useItem', { itemId }, callback);
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      addLog(game, `${player.name} rolls ${roll.total} (${roll.diceList}) with the Dark Dice.`);
+      const outcome = darkDice(game, player, roll.total);
+      recordRoll(game, 'Dark Dice', [{ playerId: player.id, name: player.name, label: roll.label, rolls: roll.rolls, total: roll.total, outcome }], true);
+    } else if (itemId === 'omen_mask') {
+      const roll = rollTrait(game, player, 'sanity', 'Mask', 'Needs 4 or more.');
+      if (!roll) return pauseForReroll(game, player, 'game:useItem', { itemId }, callback);
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      const { rolls, total, label, tag, diceList } = roll;
+      addLog(game, `${player.name} tries the Mask: Sanity${tag} ${total} (${diceList}), needs 4+.`);
+      const lines = total >= 4 ? captureLog(game, () => turnMask(game, player, !player.maskOn)) : ["You can't use the Mask this turn."];
+      recordRoll(game, 'Mask', [{ playerId: player.id, name: player.name, label: `${label} — need 4+`, rolls, total, outcome: lines.join(' ') }]);
+    } else if (itemId === 'omen_spirit_board') {
+      (game.itemsUsed = game.itemsUsed || []).push(itemId);
+      const top = describeTop('tiles', game.decks.tiles[0]);
+      secret = `The top tile is the ${top.name}. ${top.text}`;
+      addLog(game, `${player.name} uses the Spirit Board to look at the top room tile.`);
+    } else if (itemId === 'gloves') {
+      const [victimId, stolen] = targetId.split(':'), victim = game.players.find(p => p.id === victimId);
+      useUp(game, player, itemId);
+      addLog(game, `${player.name} uses the Pickpocket's Gloves to take ${victim.name}'s ${cardName(stolen)}.`);
+      actItem(game, stolen, 'took');
+      loseItem(game, victim, stolen);
+      gainItem(game, player, stolen);
+      if (stolen === 'blood_dagger') damageDie(game, victim, 'physical', 2);
+    } else if (itemId === 'omen_dog') {
+      const [what, id] = targetId.split(':');
+      if (what === 'take') {
+        const { tile } = dogRooms(game, player).find(d => d.tile.droppedItems?.includes(id));
+        (game.itemsUsed = game.itemsUsed || []).push(itemId);
+        tile.droppedItems.splice(tile.droppedItems.indexOf(id), 1);
+        actItem(game, id, 'picked up');
+        addLog(game, `${player.name}'s Dog fetches the ${cardName(id)} from the ${tile.tileDef.name}.`);
+        gainItem(game, player, id);
+      } else {
+        const rooms = dogRooms(game, player);
+        askChoice(game, player, `Where should the Dog leave the ${cardName(id)}?`, [
+          ...rooms.map(({ tile, steps }) => ({ id: tile.tileId, label: `${tile.tileDef.name} (${tile.floor} floor, ${steps} away)` })),
+          { id: 'cancel', label: 'Never mind' }], { kind: 'dog_leave', itemId: id });
+      }
+    } else if (itemId === 'adrenaline') {
       useUp(game, player, itemId);
       player.rollBonus = 4;
       addLog(game, `${player.name} uses the Adrenaline Shot: +4 to their next trait roll.`);
@@ -2850,7 +3276,7 @@ io.on('connection', (socket) => {
     }
     touchGame(game); saveGame(game);
     broadcastState(game);
-    callback({ok:true});
+    callback({ok:true, secret});
   });
 
   // ── Use a Mystic Slide token left in this room (Might roll, once per turn) ──
@@ -3049,6 +3475,14 @@ io.on('connection', (socket) => {
     if (game.pendingChoice.playerId !== player.id) return callback({ok:false,error:'Not your choice.'});
 
     const pc = game.pendingChoice;
+    if (pc.action) {
+      if (!pc.choices.some(c => c.id === choiceId)) return callback({ok:false,error:'Pick one of the choices shown.'});
+      game.pendingChoice = null;
+      CHOICE_ACTIONS[pc.action.kind](game, player, pc.action, choiceId);
+      touchGame(game); saveGame(game);
+      broadcastState(game);
+      return callback({ok:true});
+    }
     if (pc.heal) {   // Medical Kit: one point at a time, and your turn carries on
       if (!pc.choices.some(c => c.id === choiceId)) return callback({ok:false,error:'Pick one of the traits shown.'});
       const target = game.players.find(p => p.id === pc.heal.targetId);

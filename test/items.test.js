@@ -44,12 +44,14 @@ test('Healing Salve never lowers a trait that is above its starting value', asyn
   assert.deepEqual([ann.stats.might.index, ann.stats.speed.index], [begin[0].might + 1, begin[0].speed]);
 });
 
-test('Salve needs the same room; Smelling Salts work anywhere', async () => {
+test('Salve and Smelling Salts need the same room', async () => {
   const { players: [ann, bob, cat], send, begin } = await holding(['healing_salve', 'salts']);
   shift(cat, 'might', -1); shift(cat, 'knowledge', -2); shift(bob, 'might', -1);
   assert.match((await use(send, 0, 'healing_salve', cat.id)).error, /that explorer/);
   assert.equal((await use(send, 0, 'healing_salve', bob.id)).ok, true);
   assert.equal(bob.stats.might.index, begin[1].might);
+  assert.equal((await use(send, 0, 'salts', cat.id)).ok, false);
+  cat.position = { ...ann.position };
   assert.equal((await use(send, 0, 'salts', cat.id)).ok, true);
   assert.equal(cat.stats.knowledge.index, begin[2].knowledge);
   assert.deepEqual(ann.items, []);

@@ -411,7 +411,7 @@
     .event-choice-btn, .discard-item-btn { font-weight: 400; text-align: left; }
     .event-choice-btn:hover { border-color: var(--go); }
     .discard-item-btn:hover, .btn-damage-stat:hover { border-color: #ff9a8c; }
-    .btn-resolve:disabled, .seq-btn:disabled, .event-roll-btn:disabled, .hold-use:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-resolve:disabled, .seq-btn:disabled, .event-roll-btn:disabled, .hold-use:disabled, .peek-up:disabled { opacity: .4; cursor: not-allowed; }
     .btn-resolve-item  { background: var(--item); }
     .btn-resolve-event { background: var(--event); }
     .btn-resolve-omen  { background: var(--omen); }
@@ -437,6 +437,11 @@
     .hold-dice { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
     .hold-die { width: 52px; height: 52px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--bright); font-size: 22px; font-weight: 700; cursor: pointer; }
     .hold-die[aria-pressed="true"] { border-color: var(--go); color: var(--go-text); }
+    .peek-card { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+    .peek-text { font-size: 15px; color: var(--soft); white-space: pre-line; }
+    .peek-up { width: 48px; flex: none; text-align: center; }
+    .item-hand { display: flex; flex-direction: column; gap: 8px; }
+    .item-hand:empty { display: none; }
     .boost-note { text-align: center; color: var(--go-text); }
     .card-others-note { font-size: 14px; color: var(--soft); text-align: center; }
 
@@ -686,6 +691,7 @@
     <div class="card-flavor" id="item-modal-flavor"></div>
     <div class="card-rules" id="item-modal-rules"></div>
     <div class="item-use" id="item-use"></div>
+    <div class="item-hand" id="item-hand"></div>
     <button class="event-choice-btn" id="btn-item-close" style="text-align:center">Close</button>
   </div>
 </div>
@@ -1124,6 +1130,7 @@ function renderHUD(state) {
       const self = p.id === me.id;
       if (self ? !state.startedStuck : amStuck) continue;
       if (p.position.floor !== me.position.floor || p.position.x !== me.position.x || p.position.y !== me.position.y) continue;
+      if (p.barrierSide && me.barrierSide && p.barrierSide !== me.barrierSide) continue;   // out of reach across the barrier
       const tried = (state.freeAttempts || []).includes(p.id);
       const b = document.createElement('button');
       b.className = 'vault-btn visible free-btn';
@@ -1138,8 +1145,15 @@ function renderHUD(state) {
       ta.appendChild(b);
     }
   }
+  if (canAct && me.canUseSaved) {
+    const b = document.createElement('button');
+    b.className = 'vault-btn visible saved-btn';
+    b.textContent = `🔮 Use your saved ${me.savedRoll} for your next roll`;
+    b.addEventListener('click', () => useSavedRoll(b));
+    ta.appendChild(b);
+  }
   if (canAct && !amStuck) {
-    for (const itemId of myT.droppedItems || []) {
+    for (const itemId of me.pickUps || []) {
       const b = document.createElement('button');
       b.className = 'vault-btn visible pickup-btn';
       b.textContent = `🎒 Pick up: ${ALL_CARDS[itemId]?.name || itemId}`;
@@ -1246,6 +1260,17 @@ function renderHUD(state) {
       });
       btns.appendChild(btn);
     });
+    if (me?.skullWorks) {
+      const btn = document.createElement('button');
+      btn.className = 'btn-damage-stat physical skull-btn';
+      btn.style.gridColumn = '1 / -1';
+      btn.textContent = 'Use the Skull: take all of it as physical damage';
+      btn.addEventListener('click', () => {
+        btn.disabled = true;
+        socket.emit('game:skullDamage', { token: session.token }, (res) => { if (!res.ok) { console.warn(res.error); btn.disabled = false; } });
+      });
+      btns.appendChild(btn);
+    }
   } else {
     dmgBanner.classList.remove('visible');
   }
@@ -1678,7 +1703,7 @@ function showSequenceModal(state) {
   const me    = state.players.find(p => p.id === session?.playerId);
   const isMe  = seq?.playerId === session?.playerId;
 
-  if (!seq) { modal.classList.remove('visible'); return; }
+  if (!seq) { peekCards = null; modal.classList.remove('visible'); return; }
 
   // ── Collapsed Room ─────────────────────────────────────────────────────
   if (seq.type === 'collapsed_room') {
@@ -1901,6 +1926,16 @@ function showSequenceModal(state) {
     return;
   }
 
+  // ── It Is Meant to Be: the top of a stack, for this player's eyes only ──
+  if (seq.type === 'peek') {
+    modal.classList.add('visible');
+    if (isMe) return showPeek(sheet, seq);
+    sheet.innerHTML = `<div class="seq-icon">👁</div><div class="seq-title">It Is Meant to Be</div>
+      <div class="seq-body">${escHtml(state.players.find(p => p.id === seq.playerId)?.name)} is looking at the top of a stack…</div>`;
+    return;
+  }
+  peekCards = null;
+
   // ── Music Box: resist it or lose the rest of your turn ─────────────────
   if (seq.type === 'music_box') {
     modal.classList.add('visible');
@@ -2054,12 +2089,17 @@ function showEventModal(state) {
       const chooser = state.players.find(p => p.id === pc.playerId);
       sheet.innerHTML = `
         <h3>⏳ Waiting…</h3>
-        <p>${chooser?.name || 'A player'} is making a choice.</p>`;
+        <p>${escHtml(chooser?.name || 'A player')} is ${pc.tradeFrom ? 'deciding about the trade' : 'making a choice'}.</p>
+        ${pc.tradeFrom && pc.tradeFrom === session?.playerId ? '<button class="event-choice-btn" id="btn-cancel-trade" style="text-align:center">Withdraw the offer</button>' : ''}`;
+      document.getElementById('btn-cancel-trade')?.addEventListener('click', (e) => {
+        e.target.disabled = true;
+        socket.emit('game:cancelTrade', { token: session.token }, (res) => { if (!res.ok) console.warn(res.error); });
+      });
       modal.classList.add('visible');
       return;
     }
     const btns = pc.choices.map(c =>
-      `<button class="event-choice-btn" data-choice="${c.id}">${c.label}</button>`
+      `<button class="event-choice-btn" data-choice="${escHtml(c.id)}">${escHtml(c.label)}</button>`
     ).join('');
     sheet.innerHTML = `
       <h3>Choose</h3>
@@ -2116,6 +2156,43 @@ function showEventModal(state) {
   modal.classList.remove('visible');
 }
 
+// The cards or tiles I'm looking at, in the order I've put them. Asked for separately, because the
+// game state goes to everyone.
+let peekCards = null;
+function showPeek(sheet, seq) {
+  if (!peekCards) {
+    sheet.innerHTML = '<div class="seq-body">Looking…</div>';
+    peekCards = [];
+    socket.emit('game:peek', { token: session.token }, (res) => {
+      if (!res.ok) { console.warn(res.error); peekCards = null; return; }
+      peekCards = res.cards;
+      showPeek(sheet, seq);
+    });
+    return;
+  }
+  if (!peekCards.length) return;
+  sheet.innerHTML = `
+    <div class="seq-title">Only you can see these</div>
+    <div class="seq-body">The first one is drawn next. Move them into any order, then put them back.</div>
+    ${peekCards.map((c, i) => `
+      <div class="peek-card">
+        <div><strong>${i + 1}. ${escHtml(c.name)}</strong><div class="peek-text">${escHtml(c.text)}</div></div>
+        <button class="event-choice-btn peek-up" data-i="${i}" aria-label="Move ${escHtml(c.name)} up" ${i ? '' : 'disabled'}>↑</button>
+      </div>`).join('')}
+    <button class="seq-btn" id="peek-done">Put them back</button>`;
+  sheet.querySelectorAll('.peek-up').forEach(b => b.addEventListener('click', () => {
+    const i = Number(b.dataset.i);
+    [peekCards[i - 1], peekCards[i]] = [peekCards[i], peekCards[i - 1]];
+    showPeek(sheet, seq);
+  }));
+  document.getElementById('peek-done').addEventListener('click', (e) => {
+    e.target.disabled = true;
+    socket.emit('game:peekOrder', { token: session.token, order: peekCards.map(c => c.id) }, (res) => {
+      if (!res.ok) { console.warn(res.error); e.target.disabled = false; }
+    });
+  });
+}
+
 // Before one of my rolls: buttons for items that change it, and notes for those already used
 const BOOSTS = {
   adrenaline:    'Use Adrenaline Shot: +4 to this roll',
@@ -2141,6 +2218,10 @@ function numberButtons(numbers, done) {
   }
   return row;
 }
+function useSavedRoll(btn) {
+  btn.disabled = true;
+  socket.emit('game:useSavedRoll', { token: session.token }, (res) => { if (!res.ok) { console.warn(res.error); btn.disabled = false; } });
+}
 function offerBoosts(me) {
   document.querySelectorAll('.boost').forEach(el => el.remove());
   const owed = me?.owedRoll;
@@ -2148,8 +2229,15 @@ function offerBoosts(me) {
     : '.event-modal.visible #evt-roll-btn, .seq-modal.visible #seq-next-btn');
   if (!roll) return;
   const note = (text) => roll.insertAdjacentHTML('beforebegin', `<div class="boost boost-note">${escHtml(text)}</div>`);
-  if (me.calledTotal != null)      note(`Angel Feather: this roll will be ${me.calledTotal}`);
+  if (me.calledTotal != null)      note(`${me.calledName}: this roll will be ${me.calledTotal}`);
   if (owed.stat && me.rollBonus)   note(`+${me.rollBonus} from the Adrenaline Shot`);
+  if (me.canUseSaved) {
+    const btn = document.createElement('button');
+    btn.className   = 'event-choice-btn boost boost-btn';
+    btn.textContent = `Use your saved roll: ${Math.min(me.savedRoll, owed.dice * 2)}`;
+    btn.addEventListener('click', () => useSavedRoll(btn));
+    roll.before(btn);
+  }
   for (const [itemId, text] of Object.entries(BOOSTS)) {
     const use = me.itemUse?.[itemId];
     if (!use || use.error) continue;
@@ -2214,7 +2302,7 @@ function showHeldRoll(me) {
   refresh();
 }
 // The dice of a roll, plus anything added to it
-const rollsText = (r) => `${r?.called != null ? 'Angel Feather' : (r?.rolls || []).join(', ')}${r?.bonus ? ` +${r.bonus} Adrenaline Shot` : ''}`;
+const rollsText = (r) => `${r?.called ? r.called : (r?.rolls || []).join(', ')}${r?.bonus ? ` +${r.bonus} Adrenaline Shot` : ''}`;
 
 // ── Card modal ────────────────────────────────────────────────────────────────────
 function showCardModal(pendingCard) {
@@ -2354,9 +2442,17 @@ function renderInventory(state) {
 
 let openItem = null;   // the card shown in the item pop-up
 // Use buttons come straight from the server, which decides when and on whom an item works
+let itemSecret = null;   // what the Spirit Board showed me
+let tradeWith  = null;   // the explorer I'm setting up a trade with
 function renderItemUse(me) {
+  renderHandling(me);
   const box = document.getElementById('item-use'), use = me.itemUse?.[openItem];
   box.innerHTML = '';
+  if (tradeWith) return;
+  if (itemSecret) {
+    box.innerHTML = `<div class="card-rules">${escHtml(itemSecret)}</div>`;
+    return;
+  }
   if (!use) return;
   if (use.error) {
     box.innerHTML = `<div class="item-use-note">${escHtml(use.error)}</div>`;
@@ -2372,10 +2468,11 @@ function renderItemUse(me) {
     const btn = document.createElement('button');
     btn.className = 'seq-btn use-btn';
     btn.innerHTML = !target ? escHtml(use.label)
-      : `${escHtml(use.label === 'Use on' ? `Use on ${who}` : `${use.label} ${who}`)}<small>${escHtml(target.detail)}</small>`;
+      : `${escHtml(target.label || (use.label === 'Use on' ? `Use on ${who}` : `${use.label} ${who}`))}<small>${escHtml(target.detail)}</small>`;
     btn.addEventListener('click', () => {
       box.querySelectorAll('button').forEach(b => { b.disabled = true; });
       socket.emit('game:useItem', { token: session.token, itemId: openItem, targetId: target?.id }, (res) => {
+        if (res.ok && res.secret) { itemSecret = res.secret; return renderItemUse(gameState.players.find(p => p.id === me.id)); }
         if (res.ok) return closeItem();
         box.innerHTML = `<div class="item-use-note">${escHtml(res.error)}</div>`;
       });
@@ -2384,8 +2481,41 @@ function renderItemUse(me) {
   }
 }
 
+// Drop and trade buttons, from what the server says is possible now
+function renderHandling(me) {
+  const box = document.getElementById('item-hand'), can = me.itemHandling?.[openItem], itemId = openItem;
+  box.innerHTML = '';
+  if (!can || can.error) { tradeWith = null; return; }
+  const button = (text, run) => {
+    const b = document.createElement('button');
+    b.className = 'event-choice-btn hand-btn';
+    b.textContent = text;
+    b.addEventListener('click', run);
+    box.appendChild(b);
+  };
+  const send = (event, data) => {
+    box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    socket.emit(event, { token: session.token, itemId, ...data }, (res) => {
+      if (res.ok) return closeItem();
+      box.innerHTML = `<div class="item-use-note">${escHtml(res.error)}</div>`;
+    });
+  };
+  const other = can.trade.includes(tradeWith) ? gameState.players.find(p => p.id === tradeWith) : null;
+  if (other) {
+    box.innerHTML = `<div class="item-use-note">What do you want from ${escHtml(other.name)} for it? They have to agree.</div>`;
+    button('Nothing, just give it', () => send('game:offerTrade', { targetId: other.id }));
+    for (const id of other.items.filter(i => other.itemHandling?.[i]?.canGive)) button(ALL_CARDS[id]?.name || id, () => send('game:offerTrade', { targetId: other.id, wantId: id }));
+    button('← Back', () => { tradeWith = null; renderItemUse(me); });
+    return;
+  }
+  tradeWith = null;
+  for (const id of can.trade) button(`Trade with ${gameState.players.find(p => p.id === id)?.name}`, () => { tradeWith = id; renderItemUse(me); });
+  if (can.drop) button('Drop it in this room', () => send('game:dropItem', {}));
+}
+
 function showItem(card) {
   openItem = card.id;
+  itemSecret = tradeWith = null;
   const me = gameState.players.find(p => p.id === session?.playerId);
   const pill = document.getElementById('item-modal-pill');
   pill.textContent = cap(card.type);
@@ -2398,7 +2528,7 @@ function showItem(card) {
   document.getElementById('btn-item-close').focus();
 }
 function closeItem() {
-  openItem = null;
+  openItem = itemSecret = tradeWith = null;
   document.getElementById('item-modal').classList.remove('visible');
 }
 document.getElementById('btn-item-close').addEventListener('click', closeItem);

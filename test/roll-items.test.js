@@ -272,6 +272,7 @@ test('rerolls work on every kind of roll', async () => {
   assert.deepEqual(bob.activeDebuffs, ['webs']);
   assert.equal((await send(0, 'game:keepRoll')).freed, true);
 
+  ann.items = ['lucky_stone'];   // the Vault above gave random items
   game.omenCount = 1;
   game.pendingCard = { cardType: 'omen', card: card('omen', 'omen_ring'), needsHauntRoll: true };
   await withDice(0, () => send(0, 'game:resolveCard'));

@@ -1428,10 +1428,12 @@
         "choices": [
           {
             "id": "peek",
+            "type": "peek_stack",
             "label": "Look at top 3 tiles or cards of any stack, rearrange them"
           },
           {
             "id": "save_roll",
+            "type": "save_roll",
             "label": "Roll 4 dice and save the result for one future roll"
           }
         ]
