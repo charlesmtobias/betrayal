@@ -71,6 +71,7 @@ test('Shrieking Wind takes an item, and a friend picks it up in the Entrance Hal
   holdEvent(game, 'shrieking_wind');
   await send(0, 'game:resolveCard');
   await withDice(0, () => send(0, 'game:eventRoll'));
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
   await send(1, 'game:roll');
   assert.equal((await pickUp(send, 1, 'axe')).ok, true);

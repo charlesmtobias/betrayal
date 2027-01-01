@@ -1101,6 +1101,7 @@ function renderHUD(state) {
     (state.movesRemaining === null && !!me?.activeDebuffs?.includes('grave_dirt'));   // the damage at turn start can't be skipped
   resolveBtn.disabled = !isMyTurn || !state.pendingCard;
   rollBtn.hidden = !isMyTurn || state.movesRemaining !== null;
+  endBtn.textContent = state.hauntDue ? 'End turn and make the haunt roll' : 'End turn';
   endBtn.hidden  = !isMyTurn || hasDamage;
 
   // Vault button — show only when active player is standing in an unopened vault
@@ -1936,6 +1937,16 @@ function showSequenceModal(state) {
   }
   peekCards = null;
 
+  // ── Haunt roll, when a turn with an omen ends ──────────────────────────
+  if (seq.type === 'haunt_roll') {
+    modal.classList.add('visible');
+    sheet.innerHTML = `<div class="seq-icon">☠</div><div class="seq-title">Haunt roll</div>
+      <div class="seq-body">${state.omenCount} omen${state.omenCount === 1 ? ' has' : 's have'} been drawn. The haunt begins if the total is <strong>less than ${state.omenCount}</strong>.</div>
+      ${isMe ? '<button class="seq-btn" id="seq-next-btn">Roll 6 dice</button>' : `<div class="seq-body">${escHtml(state.players.find(p => p.id === seq.playerId)?.name)} is rolling…</div>`}`;
+    bindSeqButton();
+    return;
+  }
+
   // ── Music Box: resist it or lose the rest of your turn ─────────────────
   if (seq.type === 'music_box') {
     modal.classList.add('visible');
@@ -2225,8 +2236,7 @@ function useSavedRoll(btn) {
 function offerBoosts(me) {
   document.querySelectorAll('.boost').forEach(el => el.remove());
   const owed = me?.owedRoll;
-  const roll = owed && document.querySelector(owed.haunt ? '.card-modal.visible #btn-resolve'
-    : '.event-modal.visible #evt-roll-btn, .seq-modal.visible #seq-next-btn');
+  const roll = owed && document.querySelector('.event-modal.visible #evt-roll-btn, .seq-modal.visible #seq-next-btn');
   if (!roll) return;
   const note = (text) => roll.insertAdjacentHTML('beforebegin', `<div class="boost boost-note">${escHtml(text)}</div>`);
   if (me.calledTotal != null)      note(`${me.calledName}: this roll will be ${me.calledTotal}`);
@@ -2328,23 +2338,17 @@ function showCardModal(pendingCard) {
   // Note
   const noteEl = document.getElementById('card-modal-note');
   if (type === 'omen') {
-    noteEl.textContent = pendingCard.needsHauntRoll
-      ? 'After acknowledging, a haunt roll will be made.'
-      : 'Omen drawn — click to continue.';
+    noteEl.textContent = "You keep this omen. You can't move again this turn, and you make a haunt roll when you end it.";
   } else if (type === 'item') {
-    noteEl.textContent = 'This item has been added to your inventory.';
+    noteEl.textContent = "You keep this item. You can't move again this turn, but you can still do other things.";
   } else {
-    noteEl.textContent = 'Read aloud to the group. Click to resolve and end your turn.';
+    noteEl.textContent = 'Read aloud to the group. You can\'t move again this turn, but you can still do other things.';
   }
 
   // Resolve button label and style
   const resolveBtn = document.getElementById('btn-resolve');
   resolveBtn.className = `btn-resolve btn-resolve-${type}`;
-  resolveBtn.textContent = type === 'omen' && pendingCard.needsHauntRoll
-    ? '☠ Make Haunt Roll →'
-    : type === 'item'
-    ? '✓ Keep Item →'
-    : '✓ Resolve Event →';
+  resolveBtn.textContent = { omen: '✓ Keep Omen →', item: '✓ Keep Item →' }[type] || '✓ Resolve Event →';
 
   modal.classList.add('visible');
 }
@@ -2359,7 +2363,6 @@ document.getElementById('btn-resolve').addEventListener('click', () => {
       return;
     }
     btn.disabled = false;
-    if (res.paused) return;   // the haunt roll can still be rerolled
     // Always hide the card modal — the event modal will take over if needed
     document.getElementById('card-modal').classList.remove('visible');
   });

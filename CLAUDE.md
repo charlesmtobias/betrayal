@@ -40,6 +40,10 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 3. DONE (tested): Grave Dirt. `game:roll` queues the damage and sets `game.startingTurn`; `game:applyDamage` then calls `beginTurn`, so a lost Speed point counts against that turn's moves. `clearGraveDirtIfMet` runs in `advanceTurn` (`GRAVE_DIRT_ROOMS`). An item card that raises a trait also ends it (`raiseTrait`).
 4. DONE (tested): Shrieking Wind item drop and Footsteps. `game.promptQueue` + `startNextPrompt` ask several explorers one at a time before the turn advances (`drop_item`, `lose_trait`). `nearestPlayer` walks real paths (`roomsNextTo`); ties and unreachable explorers go by turn order. Dropped items sit in `tile.droppedItems` (🎒 on the board). The `damage` effect uses `queueDamage`, so group rolls no longer lose all but the last explorer's damage.
 
+## END OF TURN (confirmed by Charles) — built, not play-tested
+- Haunt rolls happen at the end of the turn. Resolving an omen sets `game.hauntDue = { room }` (the haunt chart uses that room, even if the explorer moves later); `finishTurn` then asks for the roll (`pendingSequence` type `haunt_roll`) before `advanceTurn`.
+- Drawing a card ends movement, not the turn: `endMovement` sets `game.moveEnded`, which `moveError` checks. The player always ends the turn with End turn; card handlers must never call `advanceTurn`. Only the Music Box, a death and the haunt roll end a turn by themselves.
+
 ## ITEMS, SLICE 1 — built, not play-tested
 Healing Salve, Smelling Salts, Medical Kit, Puzzle Box, Adrenaline Shot. `itemUse(game, player, itemId)` says whether an item works now, on whom, or why not; it is published as `players[].itemUse`, the client only draws it, and `game:useItem {itemId, targetId}` checks it again. `game.itemsUsed` holds once-per-turn uses. `player.rollBonus` is the Adrenaline Shot's +4. Healing compares track positions, not numbers, because tracks repeat values.
 
@@ -62,7 +66,7 @@ Drop, trade, Pickpocket's Gloves, Dark Dice, Mask, Spirit Board, Dog, Skull; plu
 - "Adjacent" means sharing a side, doors or not (`adjacentRooms`).
 
 ## OPEN
-- Rulebook differences found, for Charles to decide: the haunt roll belongs at the END of the turn (now made as the omen is resolved), and after drawing a card you may still use items, trade and so on (now the turn ends when the card is resolved).
+- Collapsed Room: a safe Speed roll still ends your movement, though no card was drawn. Not checked against the rulebook.
 - Dog simplifications: one trip a turn either fetches or carries one item, not both; it doesn't use Secret Passages. A Secret Passage token in a barrier room should stay on one side; now it works from both.
 - Haunt phase: turn order (heroes, traitor, monsters), player combat, win/loss detection, real scenario text (win conditions only partly parsed; scenarios 9, 12, 31, 34, 43, 50 have no/hidden traitor). `determineTraitor` "left of revealer" is unreachable (the "haunt revealer" check above it matches first, so the revealer is picked) and also goes the wrong direction — fix during haunt work. `game:secret` text is placeholder.
 - Items for the haunt: weapons, Dynamite, Ring, Crystal Ball, Bottle and the Bell's roll.

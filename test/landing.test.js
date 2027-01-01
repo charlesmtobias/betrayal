@@ -32,14 +32,15 @@ test('following a new Secret Passage out of the Attic also needs the roll', asyn
   setTrait(ann, 'speed', 3); setTrait(ann, 'might', 3);
   game.movesRemaining = 0;
   game.pendingSequence = { type: 'link_place', step: 'use_now', playerId: ann.id, kind: 'secret_passage', fromTileId: 'attic',
-    destTileId: 'kitchen', destName: 'Kitchen', destFloor: 'ground', endTurnAfter: true };
+    destTileId: 'kitchen', destName: 'Kitchen', destFloor: 'ground' };
   await send(0, 'game:sequenceChoose', { choice: 'yes' });
   assert.equal(game.pendingSequence.type, 'exit_roll');
   await withDice(0, () => send(0, 'game:advanceSequence'));
   await send(0, 'game:advanceSequence');
   assert.equal(at(ann), 'ground 25,20');
   assert.equal(ann.stats.might.index, 2);
-  assert.notEqual(game.activePlayerId, ann.id, 'then the turn ends as before');
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
+  assert.notEqual(game.activePlayerId, ann.id, 'play moves on');
 });
 
 test('landing in a barrier room: that explorer picks a side before play goes on', async () => {
@@ -99,6 +100,7 @@ test('It Is Meant to Be: look at a stack in secret and rearrange it', async () =
   assert.equal((await send(0, 'game:peekOrder', { order: [top[0], top[1], 'axe!'] })).ok, false);
   await send(0, 'game:peekOrder', { order });
   assert.deepEqual(game.decks.item, [...order, ...rest]);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
 });
 

@@ -155,9 +155,10 @@ test('Angel Feather: the number replaces the dice, once, on any kind of roll', a
 test('Angel Feather on the haunt roll', async () => {
   const { game, players: [ann, bob], send } = await holding(['angel_feather']);
   game.omenCount = 6;
-  game.pendingCard = { cardType: 'omen', card: card('omen', 'omen_ring'), needsHauntRoll: true };
+  game.hauntDue = { room: 'Library' };
+  await send(0, 'game:endTurn');
   assert.equal((await use(send, 0, 'angel_feather', { number: 6 })).ok, true);
-  assert.equal((await send(0, 'game:resolveCard')).hauntTriggered, false);
+  assert.equal((await send(0, 'game:advanceSequence')).hauntTriggered, false);
   assert.deepEqual([game.phase, game.activePlayerId], ['exploration', bob.id]);
   assert.equal(ann.calledTotal, null);
 });
@@ -274,8 +275,9 @@ test('rerolls work on every kind of roll', async () => {
 
   ann.items = ['lucky_stone'];   // the Vault above gave random items
   game.omenCount = 1;
-  game.pendingCard = { cardType: 'omen', card: card('omen', 'omen_ring'), needsHauntRoll: true };
-  await withDice(0, () => send(0, 'game:resolveCard'));
+  game.hauntDue = { room: 'Library' };
+  await send(0, 'game:endTurn');
+  await withDice(0, () => send(0, 'game:advanceSequence'));
   assert.equal(game.phase, 'exploration', 'the haunt waits for the decision');
   await withDice(2, () => send(0, 'game:reroll', { itemId: 'lucky_stone', dice: [0] }));
   assert.equal(game.phase, 'exploration');
@@ -294,6 +296,7 @@ test('Hanged Men: one roll at a time; all passed gives a choice of trait', async
     }
     if (face) await send(0, 'game:eventChoice', { choiceId: 'speed' });
     assert.deepEqual(values(ann), after);
+    assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
     assert.equal(game.activePlayerId, bob.id);
   }
 });
@@ -306,6 +309,7 @@ test('Disquieting Sounds: you roll it yourself', async () => {
   assert.equal(game.activePlayerId, ann.id);
   await withDice(1, () => send(0, 'game:eventRoll'));
   assert.equal(ann.stats.sanity.value, 5);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
 });
 

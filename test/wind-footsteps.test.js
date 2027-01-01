@@ -25,23 +25,26 @@ test('wind: several explorers hurt at once each take their own damage', async ()
     assert.equal((await send(i, 'game:applyDamage', { stat: 'sanity' })).ok, true);
   }
   assert.equal(game.pendingDamage, null);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, players[1].id);
 });
 
 test('wind 0: no items, or none that can be dropped', async () => {
   for (const items of [[], ['omen_dog', 'blood_dagger']]) {
-    const { game, players: [ann, bob] } = await wind({ items: [items] });
+    const { game, players: [ann, bob], send } = await wind({ items: [items] });
     assert.deepEqual(ann.items, items);
     assert.equal(game.pendingItemDiscard, null);
+    assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
     assert.equal(game.activePlayerId, bob.id);
   }
 });
 
 test('wind 0: a single item goes without asking', async () => {
-  const { game, players: [ann, bob] } = await wind({ items: [['axe', 'omen_dog']] });
+  const { game, players: [ann, bob], send } = await wind({ items: [['axe', 'omen_dog']] });
   assert.deepEqual(ann.items, ['omen_dog']);
   assert.deepEqual(hall(game).droppedItems, ['axe']);
   assert.match(game.rollResult.entries[0].outcome, /Axe is blown to the Entrance Hall/);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
 });
 
@@ -57,6 +60,7 @@ test('wind 0: with a choice, you pick, and the turn waits', async () => {
   assert.deepEqual(ann.items, ['axe', 'omen_dog']);
   assert.deepEqual(hall(game).droppedItems, ['candle']);
   assert.equal(game.decks.item.length, deck, 'not shuffled back into the deck');
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
 });
 
@@ -68,6 +72,7 @@ test('wind 0: two explorers choose one after the other', async () => {
   await send(1, 'game:discardItem', { itemId: 'idol' });
   assert.deepEqual(hall(game).droppedItems, ['axe', 'idol']);
   assert.equal(game.pendingItemDiscard, null);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, bob.id);
 });
 
@@ -124,9 +129,10 @@ async function footsteps(room = 'library') {
 
 test('footsteps 1 and 2 affect only you', async () => {
   for (const [face, traits] of [[1, '3444'], [2, '4434']]) {
-    const { game, play, traits: now, players } = await footsteps();
+    const { game, play, send, traits: now, players } = await footsteps();
     assert.equal((await play(face)).rolls.length, 1);
     assert.deepEqual(now(), [traits, '4444', '4444']);
+    assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
     assert.equal(game.activePlayerId, players[1].id);
   }
 });
@@ -194,5 +200,6 @@ test('footsteps 0: every explorer in turn picks a trait to lose, then play moves
   }
   assert.deepEqual(traits(), ['3444', '4344', '4443']);
   assert.equal(game.pendingChoice, null);
+  assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
   assert.equal(game.activePlayerId, players[1].id);
 });

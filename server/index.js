@@ -229,6 +229,8 @@ function owedRoll(game, player) {
     if (seq.type === 'npc_attack' && seq.step === 'attacker_roll')
       return { stat: null, ...plainDice(player, seq.dice), title: `Rolling for ${seq.name}`, need: 'The higher total wins the attack.', idol: true };
     if (seq.step !== 'roll') return null;
+    if (seq.type === 'haunt_roll')
+      return { stat: null, dice: 6, note: '', title: 'Haunt Roll', need: `The haunt begins if the total is less than ${game.omenCount}.`, idol: false };
     if (seq.type === 'collapsed_room') return trait('speed', 'Collapsed Room', 'Needs 5 or more.');
     if (seq.type === 'music_box')      return trait('sanity', 'Music Box', 'Needs 4 or more, or your turn ends.');
     if (seq.type === 'barrier_cross' || seq.type === 'exit_roll') return trait(seq.stat, seq.tileName, `Needs ${seq.target} or more.`);
@@ -236,8 +238,6 @@ function owedRoll(game, player) {
       return { stat: null, dice: 2, note: '', title: 'Mystic Elevator', need: '4: any floor. 3: upper. 2: ground. 1: basement. 0: basement, and everyone inside takes 1 die of physical damage.', idol: false };
     return null;
   }
-  if (game.pendingCard?.needsHauntRoll && game.activePlayerId === player.id && !per && !game.pendingChoice)
-    return { stat: null, dice: 6, note: '', title: 'Haunt Roll', need: `The haunt begins if the total is less than ${game.omenCount}.`, idol: false, haunt: true };
   return null;
 }
 
@@ -458,7 +458,7 @@ function startRelocateRoom(game, player) {
   game.pendingSequence = {
     type: 'relocate_room', step: 'place', playerId: player.id,
     tileKey: key, fromFloor: pos.floor, tileName: tile.tileDef.name,
-    options, endTurnAfter: true,
+    options,
   };
   return { needsInteraction: true, interaction: { kind: 'sequence' } };
 }
@@ -480,7 +480,7 @@ function applyOmenOnDraw(game, player, omen) {
   if (name === 'Medallion')   { addLog(game,`${player.name} gains immunity to Pentagram Chamber, Crypt, and Graveyard effects.`); }
   // Bite: player to right rolls Might 4 attack — flagged as pendingBiteAttack for client to handle
   if (name === 'Bite') {
-    startNpcAttack(game, player, { name: 'Something in the dark', dice: 4, endTurnAfter: false });
+    startNpcAttack(game, player, { name: 'Something in the dark', dice: 4 });
   }
 }
 
@@ -501,7 +501,7 @@ function triggerRoomCard(game, player, tile) {
     game.lastOmenCard = card.name;
     applyOmenOnDraw(game, player, card);
     addLog(game, `${player.name} draws the Omen: ${card.name}. Omen count: ${game.omenCount}.`);
-    game.pendingCard = { ...base, needsHauntRoll: true };
+    game.pendingCard = base;
   } else if (cardType === 'item') {
     addLog(game, `${player.name} draws the Item: ${card.name}.`);
     gainItem(game, player, card.id);
@@ -536,7 +536,7 @@ function startPatioPlacement(game) {
     return false;
   }
   game.pendingSequence = { type: 'place_new_tile', step: 'place', playerId: ids[0], tileId: 'patio',
-    tileName: 'Patio', riders: ids, options, endTurnAfter: true };
+    tileName: 'Patio', riders: ids, options };
   return true;
 }
 
@@ -548,7 +548,7 @@ function startNpcAttack(game, defender, cfg) {
     type: 'npc_attack', step: 'attacker_roll',
     playerId: attacker.id, attackerId: attacker.id, defenderId: defender.id,
     name: cfg.name, dice: cfg.dice || 4, defendStat: 'might', damageType: 'physical',
-    onDamage: cfg.onDamage || [], drawnBy: cfg.drawnBy || null, endTurnAfter: !!cfg.endTurnAfter,
+    onDamage: cfg.onDamage || [], drawnBy: cfg.drawnBy || null,
   };
   addLog(game, `${cfg.name} attacks ${defender.name}! ${attacker.name} rolls ${cfg.dice || 4} dice for it.`);
 }
@@ -581,7 +581,8 @@ function stuckError(player) {
   return kind ? `You are ${STUCK[kind].text}. You can't do anything until you're freed.` : null;
 }
 function moveError(game, player) {
-  return stuckError(player) || (game.moveLocked ? "You failed to free someone, so you can't move again this turn." : null);
+  return stuckError(player) || (game.moveLocked ? "You failed to free someone, so you can't move again this turn."
+    : game.moveEnded ? "You drew a card, so you can't move again this turn." : null);
 }
 // ── Grave Dirt ───────────────────────────────────────────────────────────────
 // 1 physical damage at the start of each turn, until a turn ends in one of these rooms.
@@ -652,12 +653,11 @@ function placeTileAt(game, tileId, rotation, x, y, floor) {
 }
 
 // ── Mystic Slide ─────────────────────────────────────────────────────────────
-function startSlideRoll(game, target, endsTurn) {
-  game.slideEndsTurn = endsTurn;
-  const drawnBy = endsTurn ? game.activePlayerId : null;   // drawn as a card, not used as a token
+function startSlideRoll(game, target, asCard) {
+  const drawnBy = asCard ? game.activePlayerId : null;   // not when it's used as a token
   const { dice, note } = eventDice(game, { stat: 'might', drawnBy }, target);
   game.pendingEventRoll = {
-    type: 'single', playerId: target.id, stat: 'might', dice, note, endsTurn, drawnBy,
+    type: 'single', playerId: target.id, stat: 'might', dice, note, drawnBy,
     thresholds: [
       { min: 5, max: 99, effects: [{ type: 'slide_control' }] },
       { min: 0, max: 4,  effects: [{ type: 'slide_fall' }] },
@@ -691,7 +691,7 @@ function startChooseRoom(game, player) {
   }
   if (!options.length) return false;
   game.pendingSequence = { type: 'choose_room', step: 'place', playerId: player.id, tileName: 'Mystic Slide',
-    options, endTurnAfter: !!game.slideEndsTurn };
+    options };
   addLog(game, `${player.name} controls the Mystic Slide and may drop into any explored room below.`);
   return true;
 }
@@ -734,7 +734,7 @@ function startLinkPlacement(game, player, kind, floors, fromTileId) {
     return false;
   }
   game.pendingSequence = { type: 'link_place', step: 'place', playerId: player.id, kind, fromTileId,
-    options, destTileId: null, destName: null, endTurnAfter: true };
+    options, destTileId: null, destName: null };
   return true;
 }
 
@@ -742,7 +742,7 @@ function startLinkPlacement(game, player, kind, floors, fromTileId) {
 function startPassageRoll(game, player, fromTileId) {
   game.linkFromTileId = fromTileId;
   const band = (min, max, floors) => ({ min, max, effects: [{ type: 'link_place', kind: 'secret_passage', floors }] });
-  game.pendingEventRoll = { type: 'single', playerId: player.id, stat: null, dice: 3, endsTurn: true, cardName: 'Secret Passage',
+  game.pendingEventRoll = { type: 'single', playerId: player.id, stat: null, dice: 3, cardName: 'Secret Passage',
     thresholds: [band(6, 99, ALL_FLOORS), band(4, 5, ['upper']), band(2, 3, ['ground']), band(0, 1, ['basement'])] };
 }
 
@@ -758,8 +758,8 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
 
   // Look up scenario from haunt table
   const omenCard = game.lastOmenCard;
-  const roomTile = game.board[triggeringPlayer.position.floor]?.[`${triggeringPlayer.position.x},${triggeringPlayer.position.y}`];
-  const roomName  = (roomTile?.tileDef?.name || '').replace(/[\u2018\u2019]/g, "'");
+  const roomName  = (game.hauntDue?.room || '')   // where the omen was found, even if the explorer has moved since
+    .replace(/[\u2018\u2019]/g, "'");
   const scenarioNum = HAUNT_DATA.lookupTable?.[roomName]?.[omenCard] || 1;
   const scenario    = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
 
@@ -902,6 +902,17 @@ function heldCardDefs(game) {
 }
 function touchGame(game) { game.lastActivity = Date.now(); }
 
+// Drawing a card ends your movement, but not your turn (rulebook p.6)
+function endMovement(game) {
+  game.movesRemaining = 0;
+  game.moveEnded      = true;
+}
+// The active explorer's turn is over. If they drew an omen, the haunt roll comes first.
+// Everything that ends a turn goes through here, except a death.
+function finishTurn(game) {
+  if (!game.hauntDue || game.phase !== 'exploration') return advanceTurn(game);
+  game.pendingSequence = { type: 'haunt_roll', step: 'roll', playerId: game.activePlayerId, tileName: game.hauntDue.room };
+}
 function advanceTurn(game) {
   const alive = game.players.filter(p => p.status === 'alive');
   if (!alive.length) return;
@@ -944,6 +955,8 @@ function advanceTurn(game) {
   game.pickRoom           = null;
   game.freeAttempts       = [];
   game.moveLocked         = false;
+  game.moveEnded          = false;
+  game.hauntDue           = null;
   game.startedStuck       = false;
   game.startingTurn       = null;
   game.turnNumber        += 1;
@@ -993,7 +1006,8 @@ function publicState(game) {
     links:              game.links || {},
     tokenUsed:          game.tokenUsed || [],
     freeAttempts:       game.freeAttempts || [],
-    moveLocked:         !!game.moveLocked,
+    moveLocked:         !!(game.moveLocked || game.moveEnded),
+    hauntDue:           !!game.hauntDue,
     startedStuck:       !!game.startedStuck,
     cardDefs:           heldCardDefs(game),
     pendingCard:        game.pendingCard,
@@ -1414,7 +1428,7 @@ function moveByEffect(game, player, tile) {
 }
 
 // ── Choices that don't end the turn by themselves ────────────────────────────
-// `pendingChoice.action` = { kind, ...what the answer needs, endsTurn }. Answers come in through game:eventChoice.
+// `pendingChoice.action` = { kind, ...what the answer needs }. Answers come in through game:eventChoice.
 function askChoice(game, player, prompt, choices, action) {
   game.pendingChoice = { playerId: player.id, prompt, choices, action, cardName: '' };
 }
@@ -1757,7 +1771,7 @@ function applyStatEffect(game, player, effect) {
     }
   } else if (effect.type === 'npc_attack') {
     startNpcAttack(game, player, { name: effect.name || 'An attacker', dice: effect.attackValue || 4,
-      onDamage: effect.on_damage, drawnBy: player.id, endTurnAfter: true });
+      onDamage: effect.on_damage, drawnBy: player.id });
   } else if (effect.type === 'random_discard_item') {
     const cards = player.items.filter(isItemCard);   // "not your omen cards"
     if (cards.length > 0) {
@@ -2081,7 +2095,7 @@ function executeEventEffect(game, player, effects, card) {
   // ── npc_attack: the player on your right rolls for it, you defend ─────
   if (type === 'npc_attack') {
     startNpcAttack(game, player, { name: effects.name || cardName, dice: effects.attackValue || 4,
-      onDamage: effects.on_damage, drawnBy: player.id, endTurnAfter: true });
+      onDamage: effects.on_damage, drawnBy: player.id });
     return { needsInteraction: true, interaction: { kind: 'sequence' } };
   }
 
@@ -2514,7 +2528,7 @@ io.on('connection', (socket) => {
           if (tile) tile.cardDrawn = true;
           game.pendingSequence = null;
           addLog(game, `${player.name} is safe in the Collapsed Room.`);
-          advanceTurn(game); saveGame(game);
+          endMovement(game); saveGame(game);
           callback({ok:true, step:'done', fell:false});
           broadcastState(game);
           return;
@@ -2557,7 +2571,7 @@ io.on('connection', (socket) => {
       }
       if (seq.step === 'fall') {
         game.pendingSequence = null;
-        if (!game.pendingDamage && !game.pendingCard) advanceTurn(game);
+        endMovement(game);
         saveGame(game);
         callback({ok:true, step:'done', fell:true});
         broadcastState(game);
@@ -2709,12 +2723,24 @@ io.on('connection', (socket) => {
           { playerId: def.id, name: def.name, label: `Defends with ${label}`, rolls, total, outcome },
         ], true);
         game.pendingSequence = null;
-        if (seq.endTurnAfter) advanceTurn(game);
         touchGame(game); saveGame(game);
         callback({ok:true, step:'done'});
         broadcastState(game);
         return;
       }
+    }
+
+    // ── Haunt roll, at the end of a turn in which an omen was drawn ──────
+    if (seq.type === 'haunt_roll') {
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      game.pendingSequence = null;
+      const { haunted } = performHauntRoll(game, player, roll);
+      game.hauntDue = null;
+      if (!haunted) advanceTurn(game);
+      touchGame(game); saveGame(game);
+      callback({ok:true, step:'done', hauntTriggered: haunted});
+      return broadcastState(game);
     }
 
     // ── Music Box: Sanity 4+ or your turn ends ───────────────────────────
@@ -2733,7 +2759,7 @@ io.on('connection', (socket) => {
         (tile.droppedItems = tile.droppedItems || []).push('music_box');
       }
       game.pendingSequence = null;
-      if (!safe) advanceTurn(game);
+      if (!safe) finishTurn(game);
       touchGame(game); saveGame(game);
       callback({ok:true, step:'done'});
       return broadcastState(game);
@@ -2808,7 +2834,7 @@ io.on('connection', (socket) => {
         addLog(game, `${player.name} moves the ${tile.tileDef.name} to the ${opt.floor} floor (${opt.label.replace(/^\([a-z]+ floor\) /, '').toLowerCase()}).`);
       }
       game.pendingSequence = null;
-      if (seq.endTurnAfter) advanceTurn(game);
+      if (seq.endTurnAfter) finishTurn(game);   // the elevator moved because the turn was ending
       touchGame(game); saveGame(game);
       callback({ok:true});
       broadcastState(game);
@@ -2834,7 +2860,6 @@ io.on('connection', (socket) => {
       });
       addLog(game, `The ${seq.tileName} is put into the house and ${seq.riders.length} explorer${seq.riders.length !== 1 ? 's land' : ' lands'} there.`);
       game.pendingSequence = null;
-      if (seq.endTurnAfter) advanceTurn(game);
       touchGame(game); saveGame(game);
       callback({ok:true});
       broadcastState(game);
@@ -2848,7 +2873,6 @@ io.on('connection', (socket) => {
       player.barrierSide = null;
       addLog(game, `${player.name} slides down into the ${tileAt(game, player.position)?.tileDef?.name}.`);
       game.pendingSequence = null;
-      if (seq.endTurnAfter) advanceTurn(game);
       touchGame(game); saveGame(game);
       callback({ok:true});
       broadcastState(game);
@@ -2910,7 +2934,6 @@ io.on('connection', (socket) => {
         }
       }
       game.pendingSequence = null;
-      if (!game.pendingCard && seq.endTurnAfter) advanceTurn(game);
       touchGame(game); saveGame(game);
       callback({ok:true});
       broadcastState(game);
@@ -2997,7 +3020,7 @@ io.on('connection', (socket) => {
     if ((game.tokenUsed || []).includes(key)) return callback({ok:false,error:`You already tried the ${cfg.title} this turn.`});
     (game.tokenUsed = game.tokenUsed || []).push(key);
     const { dice, note } = cfg.stat ? traitDice(game, player, cfg.stat) : { dice: cfg.dice, note: '' };
-    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: cfg.stat || null, dice, note, endsTurn: false,
+    game.pendingEventRoll = { type: 'single', playerId: player.id, stat: cfg.stat || null, dice, note,
       thresholds: cfg.thresholds, cardName: cfg.title };
     addLog(game, `${player.name} tries the ${cfg.title}.`);
     touchGame(game); saveGame(game);
@@ -3130,7 +3153,6 @@ io.on('connection', (socket) => {
     game.decks[game.pendingSequence.stack].splice(0, top.length, ...order);
     game.pendingSequence = null;
     addLog(game, `${player.name} puts them back.`);
-    advanceTurn(game);
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -3331,26 +3353,16 @@ io.on('connection', (socket) => {
 
     const pc = game.pendingCard;
 
-    // Omen: increment count, then haunt roll
-    if (pc.cardType === 'omen') {
-      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
-      if (!roll) return pauseForReroll(game, player, 'game:resolveCard', {}, callback);
-      game.pendingCard = null;
-      addLog(game, `${player.name} resolves the Omen: ${pc.card?.name}.`);
-      const result = performHauntRoll(game, player, roll);
-      touchGame(game); saveGame(game);
-      callback({ok:true, hauntTriggered: result.haunted});
-      if (!result.haunted) { advanceTurn(game); broadcastState(game); }
-      return;
-    }
+    endMovement(game);   // the turn itself goes on until the player ends it
 
-    // Item: already in inventory, just end turn
-    if (pc.cardType === 'item') {
+    // Omens and items are already in the explorer's hands
+    if (pc.cardType !== 'event') {
       game.pendingCard = null;
+      if (pc.cardType === 'omen') game.hauntDue = { room: pc.tileName };   // rolled when the turn ends
       addLog(game, `${player.name} keeps the ${pc.card?.name}.`);
-      advanceTurn(game); touchGame(game); saveGame(game);
-      callback({ok:true});
+      touchGame(game); saveGame(game);
       broadcastState(game);
+      callback({ok:true});
       return;
     }
 
@@ -3361,8 +3373,7 @@ io.on('connection', (socket) => {
     addLog(game, `${player.name} draws the Event: ${card?.name}.`);
 
     if (!effects || effects.type === 'none') {
-      // No automated effect — just end turn
-      advanceTurn(game); touchGame(game); saveGame(game);
+      touchGame(game); saveGame(game);
       callback({ok:true, needsInteraction: false});
       broadcastState(game);
       return;
@@ -3378,7 +3389,7 @@ io.on('connection', (socket) => {
       broadcastState(game);
       callback({ok:true, needsInteraction: true, interaction: result.interaction});
     } else {
-      advanceTurn(game); saveGame(game);
+      saveGame(game);
       broadcastState(game);
       callback({ok:true, needsInteraction: false});
     }
@@ -3427,7 +3438,7 @@ io.on('connection', (socket) => {
         }
         recordRoll(game, per.cardName, entries);
         game.pendingEventRoll = null;
-        if (!startPatioPlacement(game) && !startNextPrompt(game)) advanceTurn(game);
+        if (!startPatioPlacement(game)) startNextPrompt(game);
         saveGame(game);
         callback({ok:true, total, rolls, done:true});
         broadcastState(game);
@@ -3445,7 +3456,7 @@ io.on('connection', (socket) => {
         const passed = total >= per.chain.need;
         per.chain.entries.push({ playerId: target.id, name: `${target.name} — ${capWord(stat)}`, trait: capWord(stat), passed, label, rolls, total,
           outcome: passed ? `Passed (needs ${per.chain.need}+).` : `Fails (needs ${per.chain.need}+). ${lines.join(' ')}` });
-        if (!nextHangedRoll(game, target) && !game.pendingChoice) advanceTurn(game);
+        nextHangedRoll(game, target);
         saveGame(game);
         callback({ok:true, total, rolls});
         return broadcastState(game);
@@ -3453,13 +3464,7 @@ io.on('connection', (socket) => {
       recordRoll(game, per.cardName, [{ playerId: target.id, name: target.name, label, rolls, total, outcome: lines.join(' ') }], affectsOthers(per.thresholds, total));
       game.pendingEventRoll = null;
       console.log(`[eventRoll] after apply: pendingDamage=${!!game.pendingDamage} pendingChoice=${!!game.pendingChoice}`);
-      if (startPatioPlacement(game)) {
-        // waiting for the Patio's doorway to be chosen
-      } else if (startNextPrompt(game)) {
-        // waiting for explorers to choose
-      } else if (per.endsTurn !== false && !game.pendingDamage && !game.pendingChoice && !game.pendingSequence && !game.pendingCard) {
-        advanceTurn(game);
-      }
+      if (!startPatioPlacement(game)) startNextPrompt(game);
       saveGame(game);
       callback({ok:true, total, rolls});
       broadcastState(game);
@@ -3508,7 +3513,7 @@ io.on('connection', (socket) => {
         return;
       }
     }
-    if (!startNextPrompt(game) && !game.pendingDamage && !game.pendingEventRoll) advanceTurn(game);
+    startNextPrompt(game);
     saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -3529,7 +3534,7 @@ io.on('connection', (socket) => {
       if (!canDrop(itemId)) return callback({ok:false,error:"That can't be dropped."});
       game.pendingItemDiscard = null;
       dropInEntranceHall(game, player, itemId);
-      if (!startNextPrompt(game)) advanceTurn(game);
+      startNextPrompt(game);
       touchGame(game); saveGame(game);
       broadcastState(game);
       return callback({ok:true});
@@ -3545,7 +3550,7 @@ io.on('connection', (socket) => {
     game.pendingItemDiscard = null;
     if (followUp) applyStatEffect(game, player, followUp);
 
-    advanceTurn(game); touchGame(game); saveGame(game);
+    touchGame(game); saveGame(game);
     callback({ok:true});
     broadcastState(game);
   });
@@ -3611,7 +3616,7 @@ io.on('connection', (socket) => {
     // Also can't end turn with moves remaining if player hasn't acted yet (movesRemaining === null means unstarted)
     // movesRemaining = 0 is fine — player used all moves or was stopped by a card
 
-    advanceTurn(game); touchGame(game); saveGame(game);
+    finishTurn(game); touchGame(game); saveGame(game);
     callback({ok:true});
     broadcastState(game);
   });

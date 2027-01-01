@@ -23,6 +23,7 @@ test('card: 0-3 dirties you with no damage yet, 4+ gains 1 Might', async () => {
     assert.equal(dirty(ann), isDirty);
     assert.equal(ann.stats.might.value, might);
     assert.equal(game.pendingDamage, null);
+    assert.equal((await send(0, 'game:endTurn')).ok, true, 'the turn stays open until it is ended');
     assert.equal(game.activePlayerId, bob.id);
   }
 });
