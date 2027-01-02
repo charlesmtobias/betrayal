@@ -303,6 +303,8 @@
       position: relative; width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px #14100e;
       display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: bold; color: #14100e;
     }
+    .player-token.monster-token { border-radius: 6px; background: #7c1f33; color: #ffe3e8; border: 2px solid #ff8ea3; }
+    .player-token.monster-token.stunned { opacity: .5; border-style: dashed; }
     .tile-tokens.crowd .player-token { width: 27px; height: 27px; font-size: 14px; }
     .player-token.stuck { outline: 2px dashed #e0e0e0; outline-offset: 2px; }
     .player-token.stuck::after { content: attr(data-stuck); position: absolute; right: -9px; top: -9px; font-size: 14px; }
@@ -440,6 +442,9 @@
     .peek-card { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
     .peek-text { font-size: 15px; color: var(--soft); white-space: pre-line; }
     .peek-up { width: 48px; flex: none; text-align: center; }
+    .monster-note { font-size: 15px; color: var(--soft); }
+    .vault-btn.monster-pick { background: var(--tile-none); color: var(--bright); border: 1px solid #56565f; }
+    .vault-btn.monster-pick.picked { border-color: #ff8ea3; }
     .attack-foe { font-weight: bold; margin-top: 4px; }
     .attack-opt small { display: block; font-size: 14px; color: var(--soft); }
     #attack-error:empty { display: none; }
@@ -1060,30 +1065,33 @@ function renderHUD(state) {
   const isMyTurn = me?.id === state.activePlayerId;
 
   const turnName = document.getElementById('hud-turn-name');
-  turnName.textContent = isMyTurn ? 'Your turn' : activePlayer ? `${activePlayer.name}'s turn` : '—';
-  turnName.classList.toggle('mine', isMyTurn);
+  const monsterTurn = state.monsterTurn, myMonsters = !!monsterTurn && monsterTurn.controllerId === session?.playerId;
+  turnName.textContent = monsterTurn ? (myMonsters ? "Your monsters' turn" : "The monsters' turn") : isMyTurn ? 'Your turn' : activePlayer ? `${activePlayer.name}'s turn` : '—';
+  turnName.classList.toggle('mine', isMyTurn || myMonsters);
 
   const movesEl    = document.getElementById('hud-moves');
   const movesLabel = document.getElementById('hud-moves-label');
   if (state.movesRemaining === null) {
     movesEl.textContent    = '';
-    movesLabel.textContent = 'not started';
+    movesLabel.textContent = monsterTurn ? '' : 'not started';
   } else if (isMyTurn && me?.stuck?.length) {
     movesEl.textContent    = '';
     movesLabel.textContent = `${me.stuck[0].text} — can't act`;
   } else {
     movesEl.textContent    = state.movesRemaining;
     movesLabel.textContent = state.turnMoves == null ? 'moves left' : `of ${state.turnMoves} moves left`;
+    if (isMyTurn && me.leaveCost > 1 && state.movesRemaining > 0) movesLabel.textContent += `, ${me.leaveCost} to leave this room`;
   }
 
   // Top bar
   const alive  = state.players.filter(p => p.status === 'alive');
-  const nextUp = alive[(alive.findIndex(p => p.id === state.activePlayerId) + 1) % alive.length];
+  const at     = state.players.findIndex(p => p.id === (monsterTurn?.controllerId || state.activePlayerId));
+  const nextUp = [...state.players.slice(at + 1), ...state.players.slice(0, at + 1)].find(p => p.status === 'alive');
   document.getElementById('turn-order').innerHTML = alive.map(p => {
     const active = p.id === state.activePlayerId;
     return `<div class="turn-chip${active ? ' active' : ''}">${dot(p)}<span class="chip-name">${p.id === me?.id ? 'You' : escHtml(p.name)}</span>` +
       `${p.connected ? '' : '<span class="offline" title="Not connected">⚡</span>'}${p.isTraitor ? '<span title="Traitor">🩸</span>' : ''}${active ? '<small>playing now</small>' : p === nextUp ? '<small>next</small>' : ''}</div>`;
-  }).join('');
+  }).join('') + (monsterTurn ? '<div class="turn-chip active">👹<span class="chip-name">Monsters</span><small>playing now</small></div>' : '');
   document.querySelectorAll('.omen-count').forEach(el => { el.textContent = state.omenCount ?? 0; });
   document.querySelectorAll('.game-code').forEach(el => { el.textContent = session?.code || ''; });
   document.querySelectorAll('.floor-tab').forEach(tab => {
@@ -1155,6 +1163,7 @@ function renderHUD(state) {
     }
   }
   showAttack(me);
+  if (myMonsters && !hasInteraction && !state.pendingDamage) renderMonsterTurn(state, ta);
   if (canAct && me.attacks?.length) {
     const b = document.createElement('button');
     b.className = 'vault-btn visible attack-btn';
@@ -1203,8 +1212,8 @@ function renderHUD(state) {
       if (!dest) continue;
       const b = document.createElement('button');
       b.className = 'vault-btn visible';
-      b.textContent = `${icon} Use the ${nm} → ${dest.tileDef.name} (${dest.floor} floor)${state.movesRemaining < 1 ? ' — needs 1 move' : ''}`;
-      b.disabled = state.movesRemaining < 1;
+      b.textContent = `${icon} Use the ${nm} → ${dest.tileDef.name} (${dest.floor} floor)${me.canLeave ? '' : ` — needs ${me.leaveCost} move${me.leaveCost > 1 ? 's' : ''}`}`;
+      b.disabled = !me.canLeave;
       b.addEventListener('click', () => {
         b.disabled = true;
         socket.emit('game:useLink', { token: session.token, kind }, (res) => {
@@ -1440,7 +1449,7 @@ function renderBoard(state) {
   const isMyTurn = me?.id === state.activePlayerId;
   const hasRolled = state.movesRemaining !== null;
   const canMove   = isMyTurn && hasRolled && state.movesRemaining > 0 && !state.pendingCard && !state.pendingDamage && !state.pendingSequence &&
-    !me.stuck?.length && !state.moveLocked;
+    !me.stuck?.length && !state.moveLocked && me.canLeave;
 
   const { tile: size, step } = boardSizes();
   document.documentElement.style.setProperty('--tile-size', `${size}px`);
@@ -1581,9 +1590,10 @@ function renderBoard(state) {
 
     // Explorers in the room
     const here = state.players.filter(p => p.position.floor === myFloor && p.position.x === tile.x && p.position.y === tile.y);
-    if (here.length) {
+    const monsters = (state.monsters || []).filter(m => m.position.floor === myFloor && m.position.x === tile.x && m.position.y === tile.y);
+    if (here.length + monsters.length) {
       const row = document.createElement('div');
-      row.className = `tile-tokens${here.length > 3 ? ' crowd' : ''}`;
+      row.className = `tile-tokens${here.length + monsters.length > 3 ? ' crowd' : ''}`;
       for (const p of here) {
         const token = document.createElement('div');
         token.className = 'player-token';
@@ -1594,6 +1604,13 @@ function renderBoard(state) {
           token.classList.add('stuck');
           token.dataset.stuck = STUCK_ICONS[p.stuck[0].kind];
         }
+        row.appendChild(token);
+      }
+      for (const m of monsters) {
+        const token = document.createElement('div');
+        token.className = `player-token monster-token${m.stunned ? ' stunned' : ''}`;
+        token.textContent = m.name[0].toUpperCase();
+        token.title = `${m.name}${m.stunned ? ' (stunned)' : ''}: ${Object.entries(m.stats).map(([s, v]) => `${cap(s)} ${v}`).join(', ')}`;
         row.appendChild(token);
       }
       el.appendChild(row);
@@ -1929,7 +1946,7 @@ function showSequenceModal(state) {
   // ── An explorer attacks another ───────────────────────────────────────
   if (seq.type === 'attack') {
     modal.classList.add('visible');
-    const name = (id) => escHtml(state.players.find(p => p.id === id)?.name);
+    const name = (id) => escHtml([...state.players, ...(state.monsters || [])].find(p => p.id === id)?.name);
     const atk = name(seq.attackerId), def = name(seq.defenderId), trait = cap(seq.stat);
     const weapon = seq.weapon ? ` with the ${escHtml(ALL_CARDS[seq.weapon]?.name || 'weapon')}` : '';
     const choices = (list) => list.map(o => `<button class="event-choice-btn" data-choice="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('');
@@ -1938,7 +1955,7 @@ function showSequenceModal(state) {
     const steps = {
       dagger_roll:   ['🗡️', 'Sacrificial Dagger', `${atk} must make a Knowledge roll before attacking ${def}.<br>6 or more: no effect. 3 to 5: lose 1 from a mental trait. 2 or less: take 2 dice of physical damage and lose the attack.`, () => rollBtn('Grip it', 'Knowledge')],
       dagger_cost:   ['🗡️', 'Sacrificial Dagger', `A total of ${seq.daggerTotal}: ${atk} loses 1 from a mental trait, then attacks.`, () => choices(['sanity', 'knowledge'].map(s => ({ id: s, label: `${cap(s)} (now ${me.stats[s].value})` })))],
-      attacker_roll: ['⚔️', `${atk} attacks ${def}${weapon}!`, `Both roll ${trait}. Whoever rolls lower takes the difference as ${seq.damageType} damage${seq.distance ? `, but ${atk} is out of reach` : ''}.`, () => rollBtn('Attack', trait)],
+      attacker_roll: ['⚔️', `${atk} attacks ${def}${weapon}!`, `Both roll ${trait}. Whoever rolls lower takes the difference as ${seq.damageType} damage${(state.monsters || []).some(q => q.id === seq.defenderId) ? '; a beaten monster is stunned instead' : ''}${seq.distance ? `, but ${atk} is out of reach` : ''}.`, () => rollBtn('Attack', trait)],
       defender_roll: ['🛡️', `${atk} attacks ${def}${weapon}!`, `${totals} (${rollsText(seq.attackRoll)}).`, () => rollBtn('Defend', trait)],
       steal:         ['⚔️', `${atk} wins!`, `${totals} against ${def}'s <strong>${seq.defendRoll?.total}</strong>. ${atk} can steal an item instead of dealing the damage.`, () => choices(seq.options)],
     };
@@ -2268,6 +2285,43 @@ function numberButtons(numbers, done) {
   }
   return row;
 }
+// The monsters' turn: pick one, then move it room by room and attack. The server lists what each can do.
+let pickedMonster = null;
+function renderMonsterTurn(state, box) {
+  const list = state.monsterTurn.monsters, ready = list.filter(m => !m.done);
+  const m = ready.find(q => q.id === pickedMonster) || ready.find(q => q.id === state.monsterTurn.activeId) || ready[0];
+  const button = (text, cls, run) => {
+    const b = document.createElement('button');
+    b.className = `vault-btn visible ${cls}`;
+    b.textContent = text;
+    b.addEventListener('click', () => run(b));
+    box.appendChild(b);
+    return b;
+  };
+  const send = (event, data) => (b) => {
+    b.disabled = true;
+    socket.emit(event, { token: session.token, ...data }, (res) => {
+      if (!res.ok) { console.warn(res.error); b.disabled = false; }
+      else if (res.floor) switchFloor(res.floor);
+    });
+  };
+  const look = (id) => { const at = state.monsters.find(q => q.id === id).position; switchFloor(at.floor); centerOn(at.x, at.y); };
+  if (ready.length > 1) for (const q of ready) {
+    button(`👹 ${q.name}: ${q.left} moves left`, `monster-pick${q === m ? ' picked' : ''}`, () => { pickedMonster = q.id; renderHUD(gameState); look(q.id); });
+  }
+  if (m) {
+    const note = document.createElement('div');
+    note.className = 'monster-note';
+    note.textContent = `${m.name}: ${m.left} move${m.left === 1 ? '' : 's'} left${m.cost > 1 ? `, ${m.cost} to leave this room` : ''}.` +
+      (ready.length > 1 ? ' Finish with one monster before you move the next.' : '');
+    box.appendChild(note);
+    for (const t of m.targets) button(`⚔️ Attack ${t.name} (${t.detail})`, 'monster-attack', send('game:monsterAttack', { monsterId: m.id, targetId: t.id }));
+    for (const s of m.steps)   button(`Move to the ${s.name}`, 'monster-step', send('game:monsterMove', { monsterId: m.id, tileId: s.id }));
+    if (ready.length === 1) button('Show on the map', 'monster-pick', () => look(m.id));
+  }
+  button("End the monsters' turn", 'monster-pick monster-end', send('game:endMonsterTurn', {}));
+}
+
 // Who to attack, and with what. The server lists every attack I can make now.
 let attackOpen = false;
 function showAttack(me) {
@@ -2278,7 +2332,7 @@ function showAttack(me) {
   const foes = [...new Set(me.attacks.map(a => a.targetId))];
   sheet.innerHTML = `<div class="seq-title">Attack</div>
     <div class="seq-body">You can attack once a turn. You both roll, and whoever rolls lower is hurt.</div>` +
-    foes.map(id => `<div class="attack-foe">${escHtml(gameState.players.find(p => p.id === id)?.name)}</div>` +
+    foes.map(id => `<div class="attack-foe">${escHtml([...gameState.players, ...(gameState.monsters || [])].find(p => p.id === id)?.name)}</div>` +
       me.attacks.map((a, i) => a.targetId !== id ? '' :
         `<button class="event-choice-btn attack-opt" data-i="${i}">${escHtml(a.label)}<small>${escHtml(a.detail)}</small></button>`).join('')).join('') +
     '<div class="item-use-note" id="attack-error"></div><button class="event-choice-btn" id="attack-close" style="text-align:center">Cancel</button>';

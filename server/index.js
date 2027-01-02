@@ -248,7 +248,7 @@ function owedRoll(game, player) {
     if (seq.type === 'npc_attack' && seq.step === 'defender_roll')
       return { stat: null, named: seq.defendStat, ...combatDice(player, seq.defendStat), title: `Defending against ${seq.name}`, need: `The attack rolled ${seq.attackRoll.total}. If you roll less, you take the difference as damage.`, idol: true };
     if (seq.type === 'attack') {
-      const foe = (id) => game.players.find(p => p.id === id).name;
+      const foe = (id) => fighter(game, id).name;
       if (seq.step === 'dagger_roll')   return trait('knowledge', 'Sacrificial Dagger', '6+: no effect. 3-5: lose 1 from a mental trait. 0-2: take 2 dice of physical damage and lose your attack.');
       if (seq.step === 'attacker_roll') return { stat: null, named: seq.stat, ...combatDice(player, seq.stat, seq.mods), title: `Attacking ${foe(seq.defenderId)}`, need: 'The higher total wins.', idol: true };
       if (seq.step === 'defender_roll') return { stat: null, named: seq.stat, ...combatDice(player, seq.stat), title: `Defending against ${foe(seq.attackerId)}`, need: `The attack rolled ${seq.attackRoll.total}. The higher total wins.`, idol: true };
@@ -790,6 +790,7 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
   const scenario    = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
   game.hauntScenario = scenarioNum;
   game.hauntTitle    = scenario.title;
+  game.hauntRevealerId = triggeringPlayer.id;
 
   const traitor = determineTraitor(game, triggeringPlayer, scenario.traitorDefinition);
   game.hiddenTraitor = /hidden/i.test(scenario.traitorDefinition);
@@ -901,10 +902,33 @@ function finishTurn(game) {
   if (!game.hauntDue || game.phase !== 'exploration') return advanceTurn(game);
   game.pendingSequence = { type: 'haunt_roll', step: 'roll', playerId: game.activePlayerId, tileName: game.hauntDue.room };
 }
+// Does play pass the seat of whoever moves the monsters, on its way to the next explorer? That player may be dead.
+function passesMonsters(game, next) {
+  const seats = game.players, from = seats.findIndex(p => p.id === game.activePlayerId), who = monsterController(game);
+  for (let n = 0; n < seats.length; n++) {
+    const p = seats[(from + n) % seats.length];
+    if (n && p.id === next.id) return false;
+    if (p.id === who?.id) return true;
+  }
+  return false;
+}
+function endMonsterTurn(game) {
+  const { asleep, controllerId } = game.monsterTurn;
+  // Monsters ignore barriers while they move, but have to end up on one side
+  const m = awake(game).find(q => !q.barrierSide && BARRIER_ROLLS[tileAt(game, q.position)?.tileId]);
+  if (m) {
+    const tile = tileAt(game, m.position);
+    return askChoice(game, { id: controllerId }, `Which side of the ${tile.tileDef.name} is ${m.name} on?`, sidesOf(game, tile), { kind: 'monster_side', monsterId: m.id });
+  }
+  wake(game, asleep);
+  const seats = seatsFrom(game, { id: controllerId });
+  advanceTurn(game, seats.find(p => p.id !== controllerId) || seats[0]);
+}
 function advanceTurn(game, first) {
   const seats = seatsFrom(game, { id: game.activePlayerId });
   if (!seats.length) return;
   const next = first || seats.find(p => p.id !== game.activePlayerId) || seats[0];
+  const monstersDue = !first && game.monsters?.length && passesMonsters(game, next);
 
   // Tile rules that fire when a turn ends, and damage still owed (never silently dropped)
   const outgoing  = game.players.find(p => p.id === game.activePlayerId);
@@ -948,6 +972,15 @@ function advanceTurn(game, first) {
   game.startedStuck       = false;
   game.startingTurn       = null;
   game.turnNumber        += 1;
+  game.monsterTurn        = null;
+  if (monstersDue) {
+    if (awake(game).length) {
+      game.activePlayerId = null;   // nobody's turn: no explorer can act
+      return startMonsterTurn(game);
+    }
+    addLog(game, 'The monsters are stunned and miss their turn.');
+    wake(game, game.monsters.map(m => m.id));
+  }
   addLog(game, `It is now ${next.name}'s turn.`);
 }
 
@@ -1023,6 +1056,8 @@ function publicState(game) {
     hauntScenario:  game.hauntScenario,
     hauntTitle:     game.hauntTitle || null,
     hiddenTraitor:  !!game.hiddenTraitor,
+    monsters:       (game.monsters || []).map(({ id, kind, name, stats, position, stunned }) => ({ id, kind, name, stats, position, stunned })),
+    monsterTurn:    monsterTurnView(game) || null,
     omenCount:      game.omenCount,
     board:          game.board,
     players: game.players.map(p => ({
@@ -1043,6 +1078,8 @@ function publicState(game) {
       barrierSide:   p.barrierSide || null,
       pickUps:       pickUps(game, p),
       attacks:       attackOptions(game, p),
+      leaveCost:     leaveCost(game, p),
+      canLeave:      p.id === game.activePlayerId && game.movesRemaining !== null && !leaveError(game, p),
       itemHandling:  Object.fromEntries(p.items.map(id => [id, itemHandling(game, p, id)])),
       extraDice:     p.extraDice || 0,
       owedRoll:      owedRoll(game, p),
@@ -1326,7 +1363,7 @@ function baseItemUse(game, player, itemId) {
     const label = 'Throw the Dynamite', error = attackError(game, player), here = tileAt(game, player.position);
     if (error) return { label, error };
     const targets = here.placedDoors.filter(dir => !player.barrierSide || dir === player.barrierSide).map(dir => throughDoor(game, here, dir)).filter(Boolean)
-      .map(t => ({ t, names: inRoom(game, t).map(p => p.name) })).filter(({ names }) => names.length)
+      .map(t => ({ t, names: [...inRoom(game, t), ...blastable(game, t)].map(p => p.name) })).filter(({ names }) => names.length)
       .map(({ t, names }) => ({ id: t.tileId, label: `Throw it into the ${t.tileDef.name}`, detail: `Hits ${names.join(', ')}. This is your attack this turn.` }));
     return { label, error: targets.length ? null : 'Nobody is in a room through one of your doors.', targets };
   }
@@ -1366,6 +1403,7 @@ function baseItemUse(game, player, itemId) {
   return targets.length ? { label, error: null, targets } : { label, error: heal.none };
 }
 const inRoom = (game, tile) => game.players.filter(p => p.status === 'alive' && tileAt(game, p.position) === tile);
+const blastable = (game, tile) => (game.monsters || []).filter(m => m.stats.might && m.stats.speed && tileAt(game, m.position) === tile);
 const canSteal = (id) => id !== 'armor' && (canDrop(id) || id === 'blood_dagger');
 // Why this item can't be handed over or put down now, whoever does it
 const handError = (game, itemId) => !canDrop(itemId) ? "This card can't be dropped or traded."
@@ -1440,6 +1478,12 @@ const CHOICE_ACTIONS = {
     player.barrierSide = side;
     addLog(game, `${player.name} is on the ${side} side of the ${tileAt(game, player.position).tileDef.name}.`);
   },
+  monster_side: (game, player, a, side) => {
+    const m = game.monsters.find(q => q.id === a.monsterId);
+    m.barrierSide = side;
+    addLog(game, `${m.name} is on the ${side} side of the ${tileAt(game, m.position).tileDef.name}.`);
+    endMonsterTurn(game);
+  },
   join: (game, player, a, id) => {
     const q = game.players.find(p => p.id === id);
     moveByEffect(game, player, tileAt(game, q.position));
@@ -1484,15 +1528,16 @@ function describeTop(stack, id) {
 }
 // Whoever is in a barrier room without a side (a card or tile put them there) chooses one. Checked on
 // every broadcast, like the Music Box, so no way of landing there can be missed.
+const sidesOf = (game, tile) => tile.placedDoors.map(dir => {
+  const nb = neighbourCoord(tile.x, tile.y, dir), next = game.board[tile.floor][`${nb.x},${nb.y}`];
+  return { id: dir, label: `${capWord(dir)} side${next ? `, next to the ${next.tileDef.name}` : ''}` };
+});
 function checkBarrierSides(game) {
   if (!inPlay(game) || busy(game)) return;
   const p = game.players.find(q => q.status === 'alive' && !q.barrierSide && BARRIER_ROLLS[tileAt(game, q.position)?.tileId]);
   if (!p) return;
   const tile = tileAt(game, p.position);
-  askChoice(game, p, `You land in the ${tile.tileDef.name}. Which side of the barrier are you on?`, tile.placedDoors.map(dir => {
-    const nb = neighbourCoord(tile.x, tile.y, dir), next = game.board[tile.floor][`${nb.x},${nb.y}`];
-    return { id: dir, label: `${capWord(dir)} side${next ? `, next to the ${next.tileDef.name}` : ''}` };
-  }), { kind: 'side' });
+  askChoice(game, p, `You land in the ${tile.tileDef.name}. Which side of the barrier are you on?`, sidesOf(game, tile), { kind: 'side' });
   saveGame(game);
 }
 
@@ -1533,6 +1578,106 @@ function darkDice(game, player, total) {
   return 'All traits drop to their lowest value. The Dark Dice are gone.';
 }
 
+// ── Monsters ─────────────────────────────────────────────────────────────────
+// { id, kind, name, isMonster, stats: { speed, might, … } (only the traits it has), attack: the trait it
+// attacks with, position, stunned }. A haunt puts them in with addMonster. They have their own turn after
+// the traitor's seat, even if the traitor is dead. The server makes their rolls: no explorer's items count.
+function addMonster(game, { kind, name, stats, position, attack = 'might' }) {
+  game.monsters = game.monsters || [];
+  const monster = { id: `m${game.monsters.length + 1}`, kind, name, isMonster: true, stats, attack, position: { ...position }, stunned: false };
+  game.monsters.push(monster);
+  return monster;
+}
+const awake   = (game) => (game.monsters || []).filter(m => !m.stunned);
+const fighter = (game, id) => game.players.find(p => p.id === id) || (game.monsters || []).find(m => m.id === id);
+function monsterRoll(monster, stat) {
+  const dice = Math.min(MAX_DICE, monster.stats[stat]), { rolls, total } = rollDice(dice);
+  return { rolls, total, called: null, label: `${capWord(stat)} (${diceText(dice)})` };
+}
+function stun(game, monster) {
+  monster.stunned = true;   // it wakes at the end of its next turn
+  return `${monster.name} is stunned and misses its next turn.`;
+}
+// Who moves the monsters: the traitor, or the haunt revealer if nobody is openly the traitor
+const monsterController = (game) => (!game.hiddenTraitor && game.players.find(p => p.isTraitor)) || game.players.find(p => p.id === game.hauntRevealerId);
+
+// Leaving a room takes 1 extra move for each opponent in it (stunned monsters don't count), but the first
+// room of a turn can always be left (rulebook p.17).
+function leaveCost(game, who) {
+  if (!game.hauntTriggered) return 1;
+  return 1 + [...game.players.filter(p => p.status === 'alive'), ...awake(game)].filter(o => areOpponents(game, who, o) && sameRoom(who, o)).length;
+}
+const canPay = (left, cost, moved) => left >= cost || (left > 0 && !moved);
+function leaveError(game, player) {
+  const cost = leaveCost(game, player);
+  return game.exitRollDone?.playerId === player.id || canPay(game.movesRemaining, cost, game.movedThisTurn) ? null
+    : game.movesRemaining <= 0 ? 'No moves remaining.' : `Opponents are in your way: you need ${cost} moves to leave this room.`;
+}
+// Call before changing the explorer's position
+function payToLeave(game, player) {
+  game.movesRemaining = Math.max(0, game.movesRemaining - leaveCost(game, player));
+  game.movedThisTurn  = true;
+}
+
+// Rooms a monster can step into. It never explores, ignores barriers and rolls, and can climb back up
+// the Coal Chute, the Collapsed Room and the Gallery.
+function monsterSteps(game, monster) {
+  const tile = tileAt(game, monster.position);
+  const pairs = [['grand_staircase', 'upper_landing'], ['foyer', 'basement_stairs'], ['gallery', 'ballroom'],
+    ['coal_chute', 'basement_landing'], ['collapsed_room', game.belowCollapsed], ...Object.values(game.links || {})];
+  const rooms = ['north', 'east', 'south', 'west'].map(dir => throughDoor(game, tile, dir));
+  for (const pair of pairs) if (pair.includes(tile.tileId)) rooms.push(findTileObj(game, pair.find(id => id !== tile.tileId)));
+  // The first to go down through the Collapsed Room picks where it comes out
+  if (tile.tileId === 'collapsed_room' && !game.belowCollapsed) rooms.push(...Object.values(game.board.basement));
+  return [...new Set(rooms.filter(Boolean))];
+}
+const monsterTargets = (game, monster) => game.players.filter(p => p.status === 'alive' && p.stats[monster.attack] && areOpponents(game, monster, p) && sameRoom(monster, p));
+function startMonsterTurn(game) {
+  const ready = awake(game), moves = {};
+  const entries = [...new Set(ready.map(m => m.kind))].map(kind => {   // one roll for each kind
+    const group = ready.filter(m => m.kind === kind), { rolls, total, label } = monsterRoll(group[0], 'speed');
+    const n = Math.max(1, total);
+    group.forEach(m => { moves[m.id] = n; m.barrierSide = null; });
+    addLog(game, `${kind}: ${total} (${rolls.join(', ')}) for movement.`);
+    return { playerId: null, name: kind, label, rolls, total, outcome: `${group.length > 1 ? 'Each can' : 'Can'} move ${n} room${n === 1 ? '' : 's'}.` };
+  });
+  recordRoll(game, "The monsters' turn", entries, true);
+  game.monsterTurn = { controllerId: monsterController(game).id, moves, moved: [], attacked: [], done: [], activeId: null,
+    asleep: game.monsters.filter(m => m.stunned).map(m => m.id) };
+  addLog(game, `It is the monsters' turn. ${monsterController(game).name} moves them.`);
+}
+function wake(game, ids) {
+  for (const m of game.monsters) if (ids.includes(m.id) && m.stunned) {
+    m.stunned = false;
+    addLog(game, `${m.name} is no longer stunned.`);
+  }
+}
+// What the controller can do with this monster, or why nothing
+function monsterError(game, monster) {
+  const mt = game.monsterTurn;
+  if (!mt)                          return "It isn't the monsters' turn.";
+  if (!monster)                     return 'There is no such monster.';
+  if (busy(game))                   return 'Finish the current step first.';
+  if (monster.stunned || !(monster.id in mt.moves)) return `${monster.name} is stunned.`;
+  if (mt.done.includes(monster.id)) return `${monster.name} has already taken its turn.`;
+  return null;
+}
+function monsterTurnView(game) {
+  const mt = game.monsterTurn;
+  return mt && { controllerId: mt.controllerId, activeId: mt.activeId, monsters: game.monsters.filter(m => m.id in mt.moves).map(m => {
+    const error = monsterError(game, m), cost = leaveCost(game, m);
+    return { id: m.id, name: m.name, left: mt.moves[m.id], cost, done: m.stunned || mt.done.includes(m.id),
+      steps:   error || !canPay(mt.moves[m.id], cost, mt.moved.includes(m.id)) ? [] : monsterSteps(game, m).map(t => ({ id: t.tileId, name: t.tileDef.name, floor: t.floor })),
+      targets: error || mt.attacked.includes(m.id) ? [] : monsterTargets(game, m).map(p => ({ id: p.id, name: p.name, detail: `${capWord(m.attack)}, ${diceText(Math.min(MAX_DICE, m.stats[m.attack]))}` })) };
+  }) };
+}
+// Each monster finishes before the next one starts
+function useMonster(game, monster) {
+  const mt = game.monsterTurn;
+  if (mt.activeId && mt.activeId !== monster.id) mt.done.push(mt.activeId);
+  mt.activeId = monster.id;
+}
+
 // ── Combat ───────────────────────────────────────────────────────────────────
 // Ways to attack besides bare hands. The dice are added to the trait, up to MAX_DICE.
 const WEAPONS = {
@@ -1546,6 +1691,9 @@ const WEAPONS = {
 const FREE_FOR_ALL = [31, 50];   // haunts without a traitor where heroes may attack each other
 function areOpponents(game, a, b) {
   if (!game.hauntTriggered || a.id === b.id) return false;
+  // Monsters are on the traitor's side. With a hidden traitor they count as everyone's opponents, or
+  // whoever isn't slowed down would be given away.
+  if (a.isMonster || b.isMonster) return !(a.isMonster && b.isMonster) && (game.hiddenTraitor || !(a.isMonster ? b : a).isTraitor);
   return game.hiddenTraitor || FREE_FOR_ALL.includes(game.hauntScenario) || !!a.isTraitor !== !!b.isTraitor;
 }
 // The room through a door of this one, if the doors line up
@@ -1569,9 +1717,10 @@ function attackOptions(game, player) {
   const ways  = [[null, { stat: 'might', add: 0 }], ...Object.entries(WEAPONS).filter(([id]) =>
     player.items.includes(id) && !actError(game, id) && !game.itemsUsed?.includes(id))];
   const sight = roomsInSight(game, tileAt(game, player.position));
-  return game.players.filter(p => p.status === 'alive' && areOpponents(game, player, p)).flatMap(foe => {
+  const foes  = [...game.players.filter(p => p.status === 'alive'), ...awake(game)].filter(f => areOpponents(game, player, f));
+  return foes.flatMap(foe => {
     const near = sameRoom(player, foe), far = !near && sight.includes(tileAt(game, foe.position));
-    return ways.filter(([, w]) => near || (far && w.distance)).map(([weapon, w]) => {
+    return ways.filter(([, w]) => (near || (far && w.distance)) && foe.stats[w.stat]).map(([weapon, w]) => {
       const { dice, note } = combatDice(player, w.stat, weaponMods(weapon));
       return { targetId: foe.id, weapon, label: weapon ? cardName(weapon) : 'Bare hands',
         detail: [`${capWord(w.stat)}, ${diceText(dice, note)}`, w.cost, far && `from here, in the ${tileAt(game, foe.position).tileDef.name}`].filter(Boolean).join('; ') };
@@ -1582,8 +1731,9 @@ const weaponMods = (weapon) => WEAPONS[weapon]?.add ? [{ label: cardName(weapon)
 
 // Both have rolled. Winning by 2 or more physical damage in the same room lets the attacker steal instead.
 function compareAttack(game, seq) {
-  const atk = game.players.find(p => p.id === seq.attackerId), def = game.players.find(p => p.id === seq.defenderId);
+  const atk = fighter(game, seq.attackerId), def = fighter(game, seq.defenderId);
   const lead = seq.attackRoll.total - seq.defendRoll.total;
+  if (atk.isMonster || def.isMonster) return finishAttack(game, seq);   // nobody steals
   const hurt = lead - (def.items.includes('armor') ? 1 : 0);
   const loot = seq.damageType === 'physical' && !seq.distance && hurt >= 2 ? def.items.filter(canSteal) : [];
   if (!loot.length) return finishAttack(game, seq);
@@ -1592,10 +1742,11 @@ function compareAttack(game, seq) {
   seq.options  = [{ id: 'damage', label: `Deal ${hurt} damage` }, ...loot.map(id => ({ id, label: `Steal the ${cardName(id)}` }))];
 }
 function finishAttack(game, seq, stolen = null) {
-  const atk = game.players.find(p => p.id === seq.attackerId), def = game.players.find(p => p.id === seq.defenderId);
+  const atk = fighter(game, seq.attackerId), def = fighter(game, seq.defenderId);
   const lead = seq.attackRoll.total - seq.defendRoll.total;
   game.pendingSequence = null;
   const hit = (who, amount) => {
+    if (who.isMonster) return stun(game, who);
     const dmg = dealDamage(game, who, seq.damageType, amount);
     return `${who.name} ${dmg ? `takes ${dmg} ${seq.damageType} damage` : 'takes no damage'}${dmg < amount ? ' (Armor absorbs 1)' : ''}.`;
   };
@@ -2384,7 +2535,7 @@ io.on('connection', (socket) => {
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
-    if (game.movesRemaining <= 0)          return callback({ok:false,error:'No moves remaining.'});
+    if (leaveError(game, player))          return callback({ok:false,error:leaveError(game, player)});
     if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
     if (busy(game))                        return callback({ok:false,error:'Finish the current step first.'});
 
@@ -2397,18 +2548,16 @@ io.on('connection', (socket) => {
     if (special === 'stairs' && currentTile.tileId === 'grand_staircase') {
       // Upper Landing is at fixed position on upper floor
       const ulPos = { floor:'upper', x:4, y:2 };
+      payToLeave(game, player);
       player.position = ulPos;
-      game.movesRemaining -= 1;
-      game.movedThisTurn = true;
       addLog(game, `${player.name} climbed the Grand Staircase to the Upper Landing.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'upper'});
     }
     if (special === 'stairs' && currentTile.tileId === 'upper_landing') {
       const gsPos = { floor:'ground', x:4, y:2 };
+      payToLeave(game, player);
       player.position = gsPos;
-      game.movesRemaining -= 1;
-      game.movedThisTurn = true;
       addLog(game, `${player.name} descended the Grand Staircase to the Ground Floor.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'ground'});
@@ -2417,9 +2566,8 @@ io.on('connection', (socket) => {
     // Stairs from Basement ↔ Foyer (secret door)
     if (special === 'basement_stairs' && floor === 'basement' && currentTile.tileId === 'basement_stairs') {
       // Always connects to Foyer at fixed position
+      payToLeave(game, player);
       player.position = { floor:'ground', x:4, y:3 };
-      game.movesRemaining -= 1;
-      game.movedThisTurn = true;
       addLog(game, `${player.name} climbed the Stairs from Basement to the Foyer.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'ground'});
@@ -2428,9 +2576,8 @@ io.on('connection', (socket) => {
       // Foyer connects down to Stairs from Basement — only if that tile is placed
       const bsPlaced = Object.values(game.board.basement).find(t => t.tileId === 'basement_stairs');
       if (!bsPlaced) return callback({ok:false,error:'The Stairs from Basement have not been discovered yet.'});
+      payToLeave(game, player);
       player.position = { floor:'basement', x:bsPlaced.x, y:bsPlaced.y };
-      game.movesRemaining -= 1;
-      game.movedThisTurn = true;
       addLog(game, `${player.name} descended through the Foyer to the Stairs from Basement.`);
       touchGame(game); broadcastState(game); saveGame(game);
       return callback({ok:true, newFloor:'basement'});
@@ -2448,8 +2595,7 @@ io.on('connection', (socket) => {
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
-    const exitFree = !!(game.exitRollDone && game.exitRollDone.playerId === player.id && game.exitRollDone.free);
-    if (game.movesRemaining <= 0 && !exitFree) return callback({ok:false,error:'No moves remaining.'});
+    if (leaveError(game, player))          return callback({ok:false,error:leaveError(game, player)});
     if (game.pendingSequence)              return callback({ok:false,error:'Finish the current step first.'});
     if (game.pendingCard)                  return callback({ok:false,error:'Resolve your card first.'});
     if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
@@ -2513,9 +2659,8 @@ io.on('connection', (socket) => {
       return callback({ok:false,error:'No connecting door on that room.'});
     }
 
+    payToLeave(game, player);
     player.position = { floor:activeFloor, x, y };
-    game.movesRemaining = Math.max(0, game.movesRemaining - 1);
-    game.movedThisTurn  = true;
     game.exitRollDone   = null;
     // Entering a barrier room puts you on the side you came in from
     player.barrierSide  = targetTile.tileDef.special === 'barrier' ? opposite(dir) : null;
@@ -2639,6 +2784,7 @@ io.on('connection', (socket) => {
             if (landedTileName !== 'Basement Landing') break;
           }
           game.collapsedRoomFell = true;
+          game.belowCollapsed = tileAt(game, destPos)?.tileId;   // monsters can climb back up from here
         }
         seq.step = 'fall';
         seq.destPos = destPos;
@@ -2781,6 +2927,11 @@ io.on('connection', (socket) => {
         seq.step       = 'defender_roll';
         seq.playerId   = seq.defenderId;
         addLog(game, `${player.name} attacks with ${total} (${diceList}).`);
+        const monster = (game.monsters || []).find(m => m.id === seq.defenderId);
+        if (monster) {
+          seq.defendRoll = monsterRoll(monster, seq.stat);
+          compareAttack(game, seq);
+        }
       } else {
         seq.defendRoll = { rolls, total, called, label };
         compareAttack(game, seq);
@@ -3112,8 +3263,7 @@ io.on('connection', (socket) => {
     const here = tileAt(game, player.position);
     const pair = game.links?.[kind];
     if (!here || !pair || !pair.includes(here.tileId)) return callback({ok:false,error:`There is no ${LINK_NAMES[kind]} token here.`});
-    const outFree = game.exitRollDone?.playerId === player.id && game.exitRollDone.free;   // losing Speed on the way out doesn't stop you
-    if (game.movesRemaining < 1 && !outFree) return callback({ok:false,error:'You need 1 move left to use it.'});
+    if (leaveError(game, player))          return callback({ok:false,error:leaveError(game, player)});
     const dest = findTileObj(game, pair.find(id => id !== here.tileId));
     if (!dest) return callback({ok:false,error:'The other end is missing.'});
     if (needsExitRoll(game, player, { resume: { event: 'game:useLink', args: { kind } } })) {
@@ -3122,10 +3272,9 @@ io.on('connection', (socket) => {
       return broadcastState(game);
     }
     game.exitRollDone = null;
+    payToLeave(game, player);
     player.position = { floor: dest.floor, x: dest.x, y: dest.y };
     player.barrierSide = null;
-    game.movesRemaining = Math.max(0, game.movesRemaining - 1);
-    game.movedThisTurn = true;
     addLog(game, `${player.name} goes through the ${LINK_NAMES[kind]} to the ${dest.tileDef.name}.`);
     touchGame(game); saveGame(game);
     callback({ok:true, newFloor: dest.floor});
@@ -3191,7 +3340,7 @@ io.on('connection', (socket) => {
     weapon = weapon || null;
     if (!attackOptions(game, player).some(o => o.targetId === targetId && o.weapon === weapon))
       return callback({ok:false,error:"You can't make that attack."});
-    const foe = game.players.find(p => p.id === targetId), stat = WEAPONS[weapon]?.stat || 'might';
+    const foe = fighter(game, targetId), stat = WEAPONS[weapon]?.stat || 'might';
     game.attacked = true;
     if (weapon) actItem(game, weapon, 'attacked with');
     addLog(game, `${player.name} attacks ${foe.name}${weapon ? ` with the ${cardName(weapon)}` : ''}!`);
@@ -3202,6 +3351,67 @@ io.on('connection', (socket) => {
     game.pendingSequence = { type: 'attack', step: weapon === 'sacrificial_dagger' ? 'dagger_roll' : 'attacker_roll',
       playerId: player.id, attackerId: player.id, defenderId: foe.id, weapon, stat, mods: weaponMods(weapon),
       damageType: stat === 'sanity' ? 'mental' : 'physical', distance: !sameTile(player, foe) };
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── The monsters' turn, played by the traitor (dead or alive) ─────────
+  const monsterMaster = (token) => {
+    const found = getPlayerByToken(token);
+    if (!found) return { error: 'Player not found.' };
+    const mt = found.game.monsterTurn;
+    if (!mt)                                 return { error: "It isn't the monsters' turn." };
+    if (mt.controllerId !== found.player.id) return { error: "You don't control the monsters." };
+    return found;
+  };
+  socket.on('game:monsterMove', ({ token, monsterId, tileId }, callback) => {
+    const { game, error } = monsterMaster(token);
+    if (error) return callback({ok:false,error});
+    const mt = game.monsterTurn, m = game.monsters.find(q => q.id === monsterId), no = monsterError(game, m);
+    if (no) return callback({ok:false,error:no});
+    const dest = monsterSteps(game, m).find(t => t.tileId === tileId);
+    if (!dest) return callback({ok:false,error:`${m.name} can't get there in one step.`});
+    const cost = leaveCost(game, m);
+    if (!canPay(mt.moves[m.id], cost, mt.moved.includes(m.id)))
+      return callback({ok:false,error: mt.moves[m.id] > 0 ? `${m.name} needs ${cost} moves to leave this room.` : `${m.name} has no moves left.`});
+    useMonster(game, m);
+    mt.moves[m.id] = Math.max(0, mt.moves[m.id] - cost);
+    if (!mt.moved.includes(m.id)) mt.moved.push(m.id);
+    // Going onto the Coal Chute slides it down, unless it is climbing up
+    const slides = tileId === 'coal_chute' && tileAt(game, m.position).tileId !== 'basement_landing';
+    const at = slides ? findTileObj(game, 'basement_landing') : dest;
+    if (tileAt(game, m.position).tileId === 'collapsed_room' && at.floor === 'basement') game.belowCollapsed = at.tileId;
+    m.position = { floor: at.floor, x: at.x, y: at.y };
+    m.barrierSide = null;
+    addLog(game, `${m.name} moves to the ${dest.tileDef.name}${slides ? ' and slides down to the Basement Landing' : ''}.`);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true, floor: at.floor});
+  });
+  socket.on('game:monsterAttack', ({ token, monsterId, targetId }, callback) => {
+    const { game, error } = monsterMaster(token);
+    if (error) return callback({ok:false,error});
+    const mt = game.monsterTurn, m = game.monsters.find(q => q.id === monsterId), no = monsterError(game, m);
+    if (no) return callback({ok:false,error:no});
+    if (mt.attacked.includes(m.id)) return callback({ok:false,error:`${m.name} already attacked this turn.`});
+    const target = monsterTargets(game, m).find(p => p.id === targetId);
+    if (!target) return callback({ok:false,error:`${m.name} can't attack them.`});
+    useMonster(game, m);
+    mt.attacked.push(m.id);
+    const attackRoll = monsterRoll(m, m.attack);
+    addLog(game, `${m.name} attacks ${target.name} with ${attackRoll.total} (${attackRoll.rolls.join(', ')}).`);
+    game.pendingSequence = { type: 'attack', step: 'defender_roll', playerId: target.id, attackerId: m.id, defenderId: target.id,
+      weapon: null, stat: m.attack, mods: [], damageType: ['sanity', 'knowledge'].includes(m.attack) ? 'mental' : 'physical', distance: false, attackRoll };
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+  socket.on('game:endMonsterTurn', ({ token }, callback) => {
+    const { game, error } = monsterMaster(token);
+    if (error) return callback({ok:false,error});
+    if (busy(game)) return callback({ok:false,error:'Finish the current step first.'});
+    endMonsterTurn(game);
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -3394,11 +3604,17 @@ io.on('connection', (socket) => {
       gainItem(game, player, stolen);
       if (stolen === 'blood_dagger') damageDie(game, victim, 'physical', 2);
     } else if (itemId === 'dynamite') {
-      const tile = findTileObj(game, targetId), hit = inRoom(game, tile);
+      const tile = findTileObj(game, targetId), hit = inRoom(game, tile), monsters = blastable(game, tile);
       useUp(game, player, itemId);
       game.attacked = true;
-      addLog(game, `${player.name} throws the Dynamite into the ${tile.tileDef.name}! ${hit.map(p => p.name).join(', ')} must make a Speed roll of 5+.`);
-      game.pendingEventRoll = { type: 'group', stat: 'speed', pending: hit.map(p => p.id), results: {}, cardName: 'Dynamite', thresholds: [
+      addLog(game, `${player.name} throws the Dynamite into the ${tile.tileDef.name}! ${[...hit, ...monsters].map(p => p.name).join(', ')} must make a Speed roll of 5+.`);
+      const entries = monsters.map(m => {
+        const { rolls, total, label } = monsterRoll(m, 'speed'), outcome = total >= 5 ? `${m.name} gets clear.` : stun(game, m);
+        addLog(game, `${m.name} rolls ${total}. ${outcome}`);
+        return { playerId: null, name: m.name, label, rolls, total, outcome };
+      });
+      if (entries.length) recordRoll(game, 'Dynamite', entries, true);
+      if (hit.length) game.pendingEventRoll = { type: 'group', stat: 'speed', pending: hit.map(p => p.id), results: {}, cardName: 'Dynamite', thresholds: [
         { min: 5, max: 99, effects: [] }, { min: 0, max: 4, effects: [{ type: 'damage', damageType: 'physical', amount: 4 }] }] };
     } else if (itemId === 'omen_dog') {
       const [what, id] = targetId.split(':');
@@ -3806,4 +4022,4 @@ server.listen(PORT, '0.0.0.0', () => {
 });
 
 // Lets tests drive the server in-process; has no effect when run with `node server/index.js`
-if (require.main !== module) module.exports = { games, io, server, publicState, determineTraitor };
+if (require.main !== module) module.exports = { games, io, server, publicState, determineTraitor, addMonster };
