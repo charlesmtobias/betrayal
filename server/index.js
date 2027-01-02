@@ -81,22 +81,37 @@ function adjustStat(player, stat, delta, haunted) {
   return { newIndex: newIdx, newValue: s.value, died: haunted && newIdx === 0 };
 }
 
-function checkDeath(game, player) {
-  if (!game.hauntTriggered) return false;
-  const isDead = ['speed','might','sanity','knowledge'].some(s => player.stats[s].index === 0);
-  if (isDead && player.status === 'alive') {
+// After the haunt starts, an explorer with a trait at the skull dies. Checked on every broadcast, so
+// whatever lowered the trait has finished first and no way of losing a trait can be missed.
+function settleDeaths(game) {
+  if (!game.hauntTriggered) return;
+  for (const player of game.players) {
+    if (player.status !== 'alive' || !Object.values(player.stats).some(s => s.index === 0)) continue;
     player.status = 'dead';
-    if (player.items.length > 0) {
-      const key = `${player.position.x},${player.position.y}`;
-      const tile = game.board[player.position.floor]?.[key];
-      if (tile) tile.droppedItems = [...(tile.droppedItems||[]), ...player.items];
-      player.items = [];
-    }
+    const tile = tileAt(game, player.position);
+    if (tile) tile.droppedItems = [...(tile.droppedItems || []), ...player.items.filter(id => id !== 'omen_bite')];
+    player.items = [];
     addLog(game, `💀 ${player.name} has died!`);
+    if (game.hiddenTraitor) addLog(game, `${player.name} was ${player.isTraitor ? 'the traitor' : 'not the traitor'}.`);
+
+    // Nothing may keep waiting for an answer from the dead
+    const theirs = (x) => x?.playerId === player.id;
+    const owed = [game.pendingDamage, ...(game.damageQueue || [])].filter(d => d && !theirs(d));
+    game.pendingDamage = owed.shift() || null;
+    game.damageQueue   = owed;
+    player.heldRoll    = null;
+    for (const key of ['pendingChoice', 'pendingItemDiscard', 'pendingSequence']) if (theirs(game[key])) game[key] = null;
+    if (game.pendingSequence?.defenderId === player.id) game.pendingSequence = null;
+    if (game.pendingChoice?.action?.from === player.id) game.pendingChoice = null;   // their trade offer
+    const per = game.pendingEventRoll;
+    if (per?.type === 'group') {
+      per.pending = per.pending.filter(id => id !== player.id);
+      if (!per.pending.length) game.pendingEventRoll = null;
+    } else if (theirs(per)) game.pendingEventRoll = null;
+    if (!busy(game)) startNextPrompt(game);
     if (game.activePlayerId === player.id) advanceTurn(game);
-    return true;
+    saveGame(game);
   }
-  return false;
 }
 
 // ── Tile helpers ───────────────────────────────────────────────────────────
@@ -756,105 +771,65 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
   game.hauntTriggered = true;
   game.phase          = 'haunt';
 
-  // Look up scenario from haunt table
-  const omenCard = game.lastOmenCard;
-  const roomName  = (game.hauntDue?.room || '')   // where the omen was found, even if the explorer has moved since
-    .replace(/[\u2018\u2019]/g, "'");
-  const scenarioNum = HAUNT_DATA.lookupTable?.[roomName]?.[omenCard] || 1;
+  // The chart: the omen, and the room it was found in (even if the explorer has moved since)
+  const roomName = (game.hauntDue?.room || '').replace(/[\u2018\u2019]/g, "'");
+  const scenarioNum = HAUNT_DATA.lookupTable?.[roomName]?.[game.lastOmenCard] || 1;
   const scenario    = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
-
   game.hauntScenario = scenarioNum;
+  game.hauntTitle    = scenario.title;
 
-  // Determine traitor
   const traitor = determineTraitor(game, triggeringPlayer, scenario.traitorDefinition);
+  game.hiddenTraitor = /hidden/i.test(scenario.traitorDefinition);
   if (traitor) traitor.isTraitor = true;
-
-  addLog(game, `🩸 Haunt #${scenarioNum}: "${scenario.title}" — ${traitor ? traitor.name + ' is the traitor' : 'no single traitor'}.`);
-
-  // Store secrets server-side for reconnect
-  game.secrets = {};
-  if (traitor) {
-    game.secrets[traitor.id] = { role:'traitor', scenarioNum, scenarioTitle: scenario.title, winCondition: scenario.traitor.winCondition, instructions: 'Read your Traitor\'s Tome for full instructions.' };
-  }
-  const heroSecret = { role:'hero', scenarioNum, scenarioTitle: scenario.title, winCondition: scenario.heroes.winCondition, instructions: 'Read Secrets of Survival for full instructions.' };
-  game.players.filter(p => !p.isTraitor).forEach(p => { game.secrets[p.id] = heroSecret; });
-
-  broadcastState(game);
-
-  // Send targeted secrets
-  if (traitor) {
-    const s = io.sockets.sockets.get(traitor.socketId);
-    if (s) s.emit('game:secret', game.secrets[traitor.id]);
-  }
-  game.players.filter(p => !p.isTraitor).forEach(p => {
-    const s = io.sockets.sockets.get(p.socketId);
-    if (s) s.emit('game:secret', heroSecret);
+  addLog(game, `🩸 Haunt #${scenarioNum}: "${scenario.title}" — ${game.hiddenTraitor ? 'one of you is secretly the traitor'
+    : traitor ? `${traitor.name} is the traitor` : 'there is no traitor'}.`);
+  // A new traitor shakes off Webs and Debris (rulebook p.17). Not a hidden one: it would give them away.
+  if (traitor && !game.hiddenTraitor) stuckKinds(traitor).forEach(kind => {
+    clearStuck(traitor, kind);
+    addLog(game, `${traitor.name} is no longer ${STUCK[kind].text}.`);
   });
 
-  return { haunted: true, scenarioNum, traitorId: traitor?.id };
+  // Kept on the server, sent one by one (sendSecret). With a hidden traitor, everyone reads the same pages.
+  game.secrets = {};
+  for (const p of game.players) {
+    const role = p.isTraitor ? 'traitor' : 'hero', tome = p.isTraitor && !game.hiddenTraitor;
+    game.secrets[p.id] = { role, scenarioNum, scenarioTitle: scenario.title,
+      winCondition: (tome ? scenario.traitor : scenario.heroes).winCondition,
+      instructions: tome ? "Read your Traitor's Tome for full instructions." : 'Read Secrets of Survival for full instructions.' };
+  }
+
+  // The first turn goes to the left of the traitor, or of the haunt revealer if nobody is openly the traitor
+  const from = traitor && !game.hiddenTraitor ? traitor : triggeringPlayer;
+  return { haunted: true, first: seatsFrom(game, from)[1] };
+}
+function sendSecret(game, player) {
+  const secret = game.hauntTriggered && game.secrets?.[player.id];
+  if (secret) io.sockets.sockets.get(player.socketId)?.emit('game:secret', secret);
 }
 
-function determineTraitor(game, revealer, definition) {
-  const alive = game.players.filter(p => p.status === 'alive');
-  const others = alive.filter(p => p.id !== revealer.id);
-  const d = definition.toLowerCase();
+// Everyone alive in turn order, which goes left, starting with this player (if alive)
+function seatsFrom(game, player) {
+  const i = game.players.findIndex(p => p.id === player.id);
+  return [...game.players.slice(i), ...game.players.slice(0, i)].filter(p => p.status === 'alive');
+}
 
-  if (d.includes('none') || d.includes('hidden')) return null;
-  if (d.includes('haunt revealer')) return revealer;
-  if (d.includes('left of haunt revealer')) {
-    const idx = alive.findIndex(p => p.id === revealer.id);
-    return alive[(idx + alive.length - 1) % alive.length];
-  }
-  if (d.includes('lowest knowledge')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.knowledge.value <= b.stats.knowledge.value ? a : b);
-  }
-  if (d.includes('highest might')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.might.value >= b.stats.might.value ? a : b);
-  }
-  if (d.includes('lowest sanity')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.sanity.value <= b.stats.sanity.value ? a : b);
-  }
-  if (d.includes('highest sanity')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.sanity.value >= b.stats.sanity.value ? a : b);
-  }
-  if (d.includes('lowest speed')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.speed.value <= b.stats.speed.value ? a : b);
-  }
-  if (d.includes('highest speed')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.speed.value >= b.stats.speed.value ? a : b);
-  }
-  if (d.includes('highest knowledge')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.knowledge.value >= b.stats.knowledge.value ? a : b);
-  }
-  if (d.includes('lowest might')) {
-    const pool = d.includes('except') ? others : alive;
-    return pool.reduce((a,b) => a.stats.might.value <= b.stats.might.value ? a : b);
-  }
-  // Named character checks
-  const charMap = {
-    'father rhinehardt': 'father_rhinehardt',
-    'vivian lopez': 'vivian_lopez',
-    'brandon jaspers': 'brandon_jaspers',
-    'zoe ingstrom': 'zoe_ingstrom',
-    'missy dubourde': 'missy_dubourde',
-    'madame zostra': 'madame_zostra',
-    'heather granville': 'heather_granville',
-  };
-  for (const [name, id] of Object.entries(charMap)) {
-    if (d.includes(name)) {
-      const found = alive.find(p => p.character === id);
-      if (found) return found;
-    }
-  }
-  // Fallback
-  return revealer;
+// Who the haunt chart makes the traitor; null if nobody. On a tie it's the haunt revealer, or else
+// whoever sits closest to the revealer's left, so searching in seat order and keeping the first is enough.
+function determineTraitor(game, revealer, definition) {
+  const d = definition.toLowerCase(), seats = seatsFrom(game, revealer);
+  if (d.startsWith('none'))   return null;
+  if (d.startsWith('hidden')) return seats[Math.floor(Math.random() * seats.length)];
+  if (d.startsWith('haunt revealer')) return revealer;
+  const named = seats.find(p => d.startsWith(CHARACTERS[p.character].name.toLowerCase()));
+  if (named) return named;   // "Father Rhinehardt or highest Sanity"
+  if (/left of (the )?haunt revealer/.test(d)) return seats[1];
+  const pool  = d.includes('except') ? seats.slice(1) : seats;
+  const first = (score) => pool.reduce((best, p) => score(p) > score(best) ? p : best);
+  const trait = d.match(/(highest|lowest) (speed|might|sanity|knowledge)/);
+  if (trait) return first(p => p.stats[trait[2]].value * (trait[1] === 'highest' ? 1 : -1));
+  const age = d.match(/(oldest|youngest) explorer/);
+  if (age)   return first(p => CHARACTERS[p.character].age * (age[1] === 'oldest' ? 1 : -1));
+  throw new Error(`Unknown traitor rule: ${definition}`);
 }
 
 // ── Game / turn helpers ────────────────────────────────────────────────────
@@ -913,11 +888,10 @@ function finishTurn(game) {
   if (!game.hauntDue || game.phase !== 'exploration') return advanceTurn(game);
   game.pendingSequence = { type: 'haunt_roll', step: 'roll', playerId: game.activePlayerId, tileName: game.hauntDue.room };
 }
-function advanceTurn(game) {
-  const alive = game.players.filter(p => p.status === 'alive');
-  if (!alive.length) return;
-  const idx  = alive.findIndex(p => p.id === game.activePlayerId);
-  const next  = alive[(idx+1) % alive.length];
+function advanceTurn(game, first) {
+  const seats = seatsFrom(game, { id: game.activePlayerId });
+  if (!seats.length) return;
+  const next = first || seats.find(p => p.id !== game.activePlayerId) || seats[0];
 
   // Tile rules that fire when a turn ends, and damage still owed (never silently dropped)
   const outgoing  = game.players.find(p => p.id === game.activePlayerId);
@@ -1033,6 +1007,8 @@ function publicState(game) {
       : null,
     hauntTriggered: game.hauntTriggered,
     hauntScenario:  game.hauntScenario,
+    hauntTitle:     game.hauntTitle || null,
+    hiddenTraitor:  !!game.hiddenTraitor,
     omenCount:      game.omenCount,
     board:          game.board,
     players: game.players.map(p => ({
@@ -1043,7 +1019,7 @@ function publicState(game) {
       stuck: stuckKinds(p).map(kind => ({ kind, ...STUCK[kind], fails: p.stuckFails?.[kind] || 0 })),
       // Dice per trait in the room they're standing in, so the client never works this out itself
       traitDice: Object.fromEntries(Object.keys(p.stats).map(s => [s, traitDice(game, p, s)])),
-      isTraitor: game.hauntTriggered ? p.isTraitor : undefined,
+      isTraitor: game.hauntTriggered && (!game.hiddenTraitor || p.status === 'dead') ? p.isTraitor : undefined,
       rollBonus:     p.rollBonus || 0,
       calledTotal:   p.calledTotal ?? null,
       calledName:    p.calledName || 'Angel Feather',
@@ -1070,7 +1046,7 @@ function publicState(game) {
 // hooking into every one. `game.musicRoom` is the active explorer's room when last checked.
 function checkMusicBox(game) {
   const p = game.players.find(q => q.id === game.activePlayerId);
-  if (game.phase !== 'exploration' || game.movesRemaining === null || p?.status !== 'alive' || busy(game)) return;
+  if (!inPlay(game) || game.movesRemaining === null || p?.status !== 'alive' || busy(game)) return;
   const room = tileAt(game, p.position)?.tileId;   // by name, since the Mystic Elevator moves with you in it
   if (!room) return;
   if (room === game.musicRoom) return;
@@ -1086,10 +1062,12 @@ function checkMusicBox(game) {
   addLog(game, `The Music Box is playing. ${p.name} must make a Sanity roll.`);
   saveGame(game);
 }
+const inPlay = (game) => game.phase === 'exploration' || game.phase === 'haunt';
 const busy = (game) => !!(game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll ||
   game.pendingChoice || game.pendingItemDiscard || game.players.some(p => p.heldRoll && !p.heldRoll.kept));
 
 function broadcastState(game) {
+  settleDeaths(game);
   checkBarrierSides(game);
   checkMusicBox(game);
  io.to(game.code).emit('game:state', publicState(game));
@@ -1291,7 +1269,7 @@ const HEAL_ITEMS = {
 };
 // Why this explorer can't use an item at the moment, or null if they can
 function useError(game, player) {
-  if (game.phase !== 'exploration')      return 'Not in exploration phase.';
+  if (!inPlay(game))                     return 'The game is not being played.';
   if (player.id !== game.activePlayerId) return 'You can use this on your turn.';
   if (game.movesRemaining === null)      return 'Start your turn first.';
   if (busy(game))                        return 'Finish the current step first.';
@@ -1483,7 +1461,7 @@ function describeTop(stack, id) {
 // Whoever is in a barrier room without a side (a card or tile put them there) chooses one. Checked on
 // every broadcast, like the Music Box, so no way of landing there can be missed.
 function checkBarrierSides(game) {
-  if (game.phase !== 'exploration' || busy(game)) return;
+  if (!inPlay(game) || busy(game)) return;
   const p = game.players.find(q => q.status === 'alive' && !q.barrierSide && BARRIER_ROLLS[tileAt(game, q.position)?.tileId]);
   if (!p) return;
   const tile = tileAt(game, p.position);
@@ -1499,7 +1477,7 @@ function darkDice(game, player, total) {
   const others = game.players.filter(p => p.id !== player.id && p.status === 'alive');
   const here   = tileAt(game, player.position);
   if (total >= 6) {
-    const far = others.filter(p => !sameTile(p, player) && !(game.hauntTriggered && p.isTraitor));
+    const far = others.filter(p => !sameTile(p, player) && !(p.isTraitor && !game.hiddenTraitor));
     if (!far.length) return 'Everyone is already here.';
     askChoice(game, player, 'Dark Dice: move to which explorer?', far.map(p => ({ id: p.id, label: `${p.name}, ${tileAt(game, p.position)?.tileDef.name}` })), { kind: 'join' });
     return 'Move to another explorer.';
@@ -1618,7 +1596,6 @@ function loseItem(game, player, itemId) {
     player.trio = false;
     changeTraits(game, player, TRIO_TRAITS, -1, `no longer has the ${TRIO_NAME}`, 'trio');
   }
-  checkDeath(game, player);
 }
 function shuffleIntoDeck(game, itemId) {
   if (itemId === 'music_box') game.musicOpen = false;
@@ -1668,7 +1645,6 @@ function applyStatEffect(game, player, effect) {
   } else if (effect.type === 'stat_loss') {
     adjustStat(player, effect.stat, -effect.amount, game.hauntTriggered);
     addLog(game, `${player.name} loses ${effect.amount} ${effect.stat}.`);
-    checkDeath(game, player);
   } else if (effect.type === 'save_roll') {
     player.savedRoll = effect.amount;
     addLog(game, `${player.name} saves a ${effect.amount} for a future roll.`);
@@ -2184,7 +2160,7 @@ io.on('connection', (socket) => {
     if (game.phase==='lobby') { io.to(game.code).emit('lobby:state', lobbyStateFor(game)); }
     else {
       broadcastState(game);   // to everyone, so they see this player is back
-      if (game.hauntTriggered && game.secrets?.[player.id]) socket.emit('game:secret', game.secrets[player.id]);
+      sendSecret(game, player);
     }
   });
 
@@ -2219,7 +2195,7 @@ io.on('connection', (socket) => {
     const found = getPlayerByToken(token);
     if (!found) return callback({ok:false,error:'Player not found.'});
     const { game, player } = found;
-    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (!inPlay(game))                     return callback({ok:false,error:'The game is not being played.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining !== null)      return callback({ok:false,error:'Already started your turn.'});
     if (game.pendingDamage)                return callback({ok:false,error:'Resolve pending damage first.'});
@@ -2246,7 +2222,7 @@ io.on('connection', (socket) => {
     const found = getPlayerByToken(token);
     if (!found) return callback({ok:false,error:'Player not found.'});
     const { game, player } = found;
-    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (!inPlay(game))                     return callback({ok:false,error:'The game is not being played.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (game.pendingCard || game.pendingSequence || game.pendingDamage || game.pendingEventRoll || game.pendingChoice || game.pendingItemDiscard)
@@ -2296,7 +2272,7 @@ io.on('connection', (socket) => {
     if (!found) return callback({ok:false,error:'Player not found.'});
     const { game, player } = found;
 
-    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (!inPlay(game))                     return callback({ok:false,error:'The game is not being played.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
@@ -2360,7 +2336,7 @@ io.on('connection', (socket) => {
     const found = getPlayerByToken(token);
     if (!found) return callback({ok:false,error:'Player not found.'});
     const { game, player } = found;
-    if (game.phase !== 'exploration')      return callback({ok:false,error:'Not in exploration phase.'});
+    if (!inPlay(game))                     return callback({ok:false,error:'The game is not being played.'});
     if (player.id !== game.activePlayerId) return callback({ok:false,error:'Not your turn.'});
     if (game.movesRemaining === null)      return callback({ok:false,error:'Start your turn first.'});
     if (moveError(game, player))           return callback({ok:false,error:moveError(game, player)});
@@ -2475,7 +2451,6 @@ io.on('connection', (socket) => {
         tileName: targetTile.tileDef.name,
         x, y, floor: activeFloor,
       };
-      game.movesRemaining = 0;
       addLog(game, `${player.name} discovers the Collapsed Room!`);
       callback({ok:true, newTile:targetTile, pendingSequence: game.pendingSequence});
       broadcastState(game); saveGame(game);
@@ -2528,7 +2503,7 @@ io.on('connection', (socket) => {
           if (tile) tile.cardDrawn = true;
           game.pendingSequence = null;
           addLog(game, `${player.name} is safe in the Collapsed Room.`);
-          endMovement(game); saveGame(game);
+          saveGame(game);
           callback({ok:true, step:'done', fell:false});
           broadcastState(game);
           return;
@@ -2630,7 +2605,6 @@ io.on('connection', (socket) => {
           if (seq.lose === 'speed' && before > after) {
             game.movesRemaining = Math.max(0, game.movesRemaining - (before - after));
           }
-          checkDeath(game, player);
         }
         game.exitRollDone = { playerId: player.id, tileKey: seq.tileKey, free: true };
         saveGame(game);
@@ -2735,12 +2709,13 @@ io.on('connection', (socket) => {
       const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
       if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
       game.pendingSequence = null;
-      const { haunted } = performHauntRoll(game, player, roll);
-      game.hauntDue = null;
-      if (!haunted) advanceTurn(game);
+      const { haunted, first } = performHauntRoll(game, player, roll);
+      advanceTurn(game, first);
       touchGame(game); saveGame(game);
       callback({ok:true, step:'done', hauntTriggered: haunted});
-      return broadcastState(game);
+      broadcastState(game);
+      if (haunted) game.players.forEach(p => sendSecret(game, p));
+      return;
     }
 
     // ── Music Box: Sanity 4+ or your turn ends ───────────────────────────
@@ -3358,7 +3333,7 @@ io.on('connection', (socket) => {
     // Omens and items are already in the explorer's hands
     if (pc.cardType !== 'event') {
       game.pendingCard = null;
-      if (pc.cardType === 'omen') game.hauntDue = { room: pc.tileName };   // rolled when the turn ends
+      if (pc.cardType === 'omen' && !game.hauntTriggered) game.hauntDue = { room: pc.tileName };   // rolled when the turn ends
       addLog(game, `${player.name} keeps the ${pc.card?.name}.`);
       touchGame(game); saveGame(game);
       broadcastState(game);
@@ -3568,8 +3543,7 @@ io.on('connection', (socket) => {
     const result = adjustStat(player, stat, delta, game.hauntTriggered);
     pd.remaining += delta;
     addLog(game, `${player.name} takes 1 ${stat} damage (now ${result.newValue}).`);
-    if (result.died) { checkDeath(game, player); releaseDamage(game); }
-    else if (pd.remaining <= 0) { releaseDamage(game); }
+    if (pd.remaining <= 0) releaseDamage(game);
     if (game.startingTurn === player.id && !game.pendingDamage) beginTurn(game, player);
     touchGame(game); saveGame(game);
     callback({ok:true});
@@ -3645,4 +3619,4 @@ server.listen(PORT, '0.0.0.0', () => {
 });
 
 // Lets tests drive the server in-process; has no effect when run with `node server/index.js`
-if (require.main !== module) module.exports = { games, io, server, publicState };
+if (require.main !== module) module.exports = { games, io, server, publicState, determineTraitor };

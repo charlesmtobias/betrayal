@@ -461,6 +461,7 @@
     .haunt-title { color: var(--omen); text-align: center; font-size: 26px; }
     .haunt-traitor:empty { display: none; }
     .haunt-role-label { font-weight: bold; margin-bottom: 8px; }
+    .traitor-badge { color: var(--omen); font-size: 14px; margin-left: 6px; }
     .haunt-role-label.traitor { color: var(--omen); }
     .haunt-role-label.hero    { color: var(--go-text); }
 
@@ -867,6 +868,7 @@ function traitRows(p) {
 const playerColor = (p) => CHARACTERS.find(c => c.id === p.character)?.color || '#888';
 const dot = (p) => `<span class="hud-dot" style="background:${playerColor(p)}" title="${escHtml(p.name)}"></span>`;
 const statusBadges = (p) =>
+  (p.isTraitor ? '<span class="traitor-badge">🩸 traitor</span>' : '') +
   (!p.connected ? '<span class="offline" title="Not connected">⚡</span>' : '') +
   (p.activeDebuffs?.includes('lights_out') ? '<span class="debuff-badge" title="Lights Out: only 1 move per turn">💡 dark</span>' : '') +
   (p.activeDebuffs?.includes('grave_dirt') ? '<span class="debuff-badge" title="Grave Dirt: 1 physical damage at the start of each turn, until you end a turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio or Tower">⚰️ dirt</span>' : '') +
@@ -1074,7 +1076,7 @@ function renderHUD(state) {
   document.getElementById('turn-order').innerHTML = alive.map(p => {
     const active = p.id === state.activePlayerId;
     return `<div class="turn-chip${active ? ' active' : ''}">${dot(p)}<span class="chip-name">${p.id === me?.id ? 'You' : escHtml(p.name)}</span>` +
-      `${p.connected ? '' : '<span class="offline" title="Not connected">⚡</span>'}${active ? '<small>playing now</small>' : p === nextUp ? '<small>next</small>' : ''}</div>`;
+      `${p.connected ? '' : '<span class="offline" title="Not connected">⚡</span>'}${p.isTraitor ? '<span title="Traitor">🩸</span>' : ''}${active ? '<small>playing now</small>' : p === nextUp ? '<small>next</small>' : ''}</div>`;
   }).join('');
   document.querySelectorAll('.omen-count').forEach(el => { el.textContent = state.omenCount ?? 0; });
   document.querySelectorAll('.game-code').forEach(el => { el.textContent = session?.code || ''; });
@@ -2338,7 +2340,7 @@ function showCardModal(pendingCard) {
   // Note
   const noteEl = document.getElementById('card-modal-note');
   if (type === 'omen') {
-    noteEl.textContent = "You keep this omen. You can't move again this turn, and you make a haunt roll when you end it.";
+    noteEl.textContent = "You keep this omen. You can't move again this turn, " + (gameState?.hauntTriggered ? 'but you can still do other things.' : 'and you make a haunt roll when you end it.');
   } else if (type === 'item') {
     noteEl.textContent = "You keep this item. You can't move again this turn, but you can still do other things.";
   } else {
@@ -2375,7 +2377,10 @@ socket.on('game:secret', (secret) => {
   const roleText  = document.getElementById('haunt-secret-text');
   const traitorLine = document.getElementById('haunt-traitor-line');
 
-  // Traitor line comes from public game state; secret just carries role info
+  const traitor = gameState?.players.find(p => p.isTraitor);
+  traitorLine.textContent = gameState?.hiddenTraitor ? 'One of you is secretly the traitor.'
+    : !traitor ? 'There is no traitor in this haunt.'
+    : traitor.id === session?.playerId ? 'You are the traitor.' : `${traitor.name} is the traitor.`;
   roleLabel.textContent = secret.role === 'traitor' ? '🩸 You are the Traitor' : '⚔ You are a Hero';
   roleLabel.className   = `haunt-role-label ${secret.role}`;
 
