@@ -161,7 +161,7 @@ test('barrier and exit rolls', async () => {
   }
 });
 
-test('attack: the defender is affected, the attacker\'s fixed dice are not', async () => {
+test('attack: neither side is affected, since these are not trait rolls', async () => {
   const { game, players: [ann, , cat], send } = await newGame();
   setTrait(ann, 'might', 4);
   enterRoom(game, ann, 'library', { tokens: ['drip'] });
@@ -170,6 +170,6 @@ test('attack: the defender is affected, the attacker\'s fixed dice are not', asy
   assert.equal(game.pendingSequence.playerId, cat.id);
   assert.equal((await send(2, 'game:advanceSequence')).rolls.length, 4);
   await send(0, 'game:advanceSequence');
-  assert.equal(lastRoll(game).rolls.length, 3);
-  assert.equal(lastRoll(game).label, 'Defends with Might (3 dice: Drip −1)');
+  assert.equal(lastRoll(game).rolls.length, 4);
+  assert.equal(lastRoll(game).label, 'Defends with Might (4 dice)');
 });

@@ -386,13 +386,13 @@
     }
 
     /* ══ POP-UPS ══ every one is a dimmed backdrop with a .sheet in the middle */
-    .card-modal, .item-modal, .event-modal, .seq-modal, .hold-modal, .roll-modal, .haunt-overlay {
+    .card-modal, .item-modal, .event-modal, .seq-modal, .attack-modal, .hold-modal, .roll-modal, .haunt-overlay {
       display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .78);
       align-items: center; justify-content: center; padding: 16px;
     }
-    .card-modal.visible, .item-modal.visible, .event-modal.visible, .seq-modal.visible, .hold-modal.visible, .roll-modal.visible, .haunt-overlay.visible { display: flex; }
+    .card-modal.visible, .item-modal.visible, .event-modal.visible, .seq-modal.visible, .attack-modal.visible, .hold-modal.visible, .roll-modal.visible, .haunt-overlay.visible { display: flex; }
     .card-modal { z-index: 50; } .event-modal { z-index: 60; } .seq-modal { z-index: 70; }
-    .item-modal { z-index: 40; } .hold-modal { z-index: 80; } .roll-modal { z-index: 90; } .haunt-overlay { z-index: 100; }
+    .item-modal, .attack-modal { z-index: 40; } .hold-modal { z-index: 80; } .roll-modal { z-index: 90; } .haunt-overlay { z-index: 100; }
     .sheet {
       width: 100%; max-width: 440px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
       display: flex; flex-direction: column; gap: 14px; padding: 22px 24px;
@@ -440,6 +440,9 @@
     .peek-card { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
     .peek-text { font-size: 15px; color: var(--soft); white-space: pre-line; }
     .peek-up { width: 48px; flex: none; text-align: center; }
+    .attack-foe { font-weight: bold; margin-top: 4px; }
+    .attack-opt small { display: block; font-size: 14px; color: var(--soft); }
+    #attack-error:empty { display: none; }
     .item-hand { display: flex; flex-direction: column; gap: 8px; }
     .item-hand:empty { display: none; }
     .boost-note { text-align: center; color: var(--go-text); }
@@ -658,6 +661,9 @@
 </div>
 
 <!-- Reroll modal — dice just rolled, with items that can still change them -->
+<div class="attack-modal" id="attack-modal">
+  <div class="sheet" role="dialog" aria-label="Attack" id="attack-sheet"></div>
+</div>
 <div class="hold-modal" id="hold-modal">
   <div class="sheet" id="hold-sheet"></div>
 </div>
@@ -1147,6 +1153,14 @@ function renderHUD(state) {
       });
       ta.appendChild(b);
     }
+  }
+  showAttack(me);
+  if (canAct && me.attacks?.length) {
+    const b = document.createElement('button');
+    b.className = 'vault-btn visible attack-btn';
+    b.textContent = '⚔️ Attack';
+    b.addEventListener('click', () => { attackOpen = true; showAttack(me); });
+    ta.appendChild(b);
   }
   if (canAct && me.canUseSaved) {
     const b = document.createElement('button');
@@ -1906,10 +1920,33 @@ function showSequenceModal(state) {
         <div class="seq-title">${escHtml(seq.name)} rolled ${seq.attackRoll?.total}</div>
         <div class="seq-dice">(${rollsText(seq.attackRoll)})</div>
         <div class="seq-body">${escHtml(def?.name)}, roll your Might to defend. If the attacker's total is higher, you take the difference as physical damage.</div>
-        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${rollDiceText(me, 'might')})</button>` : waitLine}`;
+        ${isMe ? `<button class="seq-btn" id="seq-next-btn">Defend: roll Might (${diceText(me.owedRoll?.dice, me.owedRoll?.note)})</button>` : waitLine}`;
       if (isMe) bindSeqButton();
       return;
     }
+  }
+
+  // ── An explorer attacks another ───────────────────────────────────────
+  if (seq.type === 'attack') {
+    modal.classList.add('visible');
+    const name = (id) => escHtml(state.players.find(p => p.id === id)?.name);
+    const atk = name(seq.attackerId), def = name(seq.defenderId), trait = cap(seq.stat);
+    const weapon = seq.weapon ? ` with the ${escHtml(ALL_CARDS[seq.weapon]?.name || 'weapon')}` : '';
+    const choices = (list) => list.map(o => `<button class="event-choice-btn" data-choice="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('');
+    const rollBtn = (verb, stat) => `<button class="seq-btn" id="seq-next-btn">${verb}: roll ${stat} (${diceText(me.owedRoll?.dice, me.owedRoll?.note)})</button>`;
+    const totals  = `${atk} rolled <strong>${seq.attackRoll?.total}</strong>`;
+    const steps = {
+      dagger_roll:   ['🗡️', 'Sacrificial Dagger', `${atk} must make a Knowledge roll before attacking ${def}.<br>6 or more: no effect. 3 to 5: lose 1 from a mental trait. 2 or less: take 2 dice of physical damage and lose the attack.`, () => rollBtn('Grip it', 'Knowledge')],
+      dagger_cost:   ['🗡️', 'Sacrificial Dagger', `A total of ${seq.daggerTotal}: ${atk} loses 1 from a mental trait, then attacks.`, () => choices(['sanity', 'knowledge'].map(s => ({ id: s, label: `${cap(s)} (now ${me.stats[s].value})` })))],
+      attacker_roll: ['⚔️', `${atk} attacks ${def}${weapon}!`, `Both roll ${trait}. Whoever rolls lower takes the difference as ${seq.damageType} damage${seq.distance ? `, but ${atk} is out of reach` : ''}.`, () => rollBtn('Attack', trait)],
+      defender_roll: ['🛡️', `${atk} attacks ${def}${weapon}!`, `${totals} (${rollsText(seq.attackRoll)}).`, () => rollBtn('Defend', trait)],
+      steal:         ['⚔️', `${atk} wins!`, `${totals} against ${def}'s <strong>${seq.defendRoll?.total}</strong>. ${atk} can steal an item instead of dealing the damage.`, () => choices(seq.options)],
+    };
+    const [icon, title, text, mine] = steps[seq.step];
+    sheet.innerHTML = `<div class="seq-icon">${icon}</div><div class="seq-title">${title}</div><div class="seq-body">${text}</div>
+      ${isMe ? mine() : `<div class="seq-body">Waiting for ${name(seq.playerId)}…</div>`}`;
+    if (isMe) { bindSeqButton(); bindSeqChoices(); }
+    return;
   }
 
   // ── Newly discovered room: choose how to turn it ──────────────────────
@@ -2230,6 +2267,32 @@ function numberButtons(numbers, done) {
     row.appendChild(btn);
   }
   return row;
+}
+// Who to attack, and with what. The server lists every attack I can make now.
+let attackOpen = false;
+function showAttack(me) {
+  const modal = document.getElementById('attack-modal'), sheet = document.getElementById('attack-sheet');
+  attackOpen = attackOpen && !!me?.attacks?.length;
+  modal.classList.toggle('visible', attackOpen);
+  if (!attackOpen) return;
+  const foes = [...new Set(me.attacks.map(a => a.targetId))];
+  sheet.innerHTML = `<div class="seq-title">Attack</div>
+    <div class="seq-body">You can attack once a turn. You both roll, and whoever rolls lower is hurt.</div>` +
+    foes.map(id => `<div class="attack-foe">${escHtml(gameState.players.find(p => p.id === id)?.name)}</div>` +
+      me.attacks.map((a, i) => a.targetId !== id ? '' :
+        `<button class="event-choice-btn attack-opt" data-i="${i}">${escHtml(a.label)}<small>${escHtml(a.detail)}</small></button>`).join('')).join('') +
+    '<div class="item-use-note" id="attack-error"></div><button class="event-choice-btn" id="attack-close" style="text-align:center">Cancel</button>';
+  const close = () => { attackOpen = false; modal.classList.remove('visible'); };
+  document.getElementById('attack-close').addEventListener('click', close);
+  sheet.querySelectorAll('.attack-opt').forEach(b => b.addEventListener('click', () => {
+    const { targetId, weapon } = me.attacks[b.dataset.i];
+    sheet.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    socket.emit('game:attack', { token: session.token, targetId, weapon }, (res) => {
+      if (res.ok) return close();
+      sheet.querySelectorAll('button').forEach(x => { x.disabled = false; });
+      document.getElementById('attack-error').textContent = res.error;
+    });
+  }));
 }
 function useSavedRoll(btn) {
   btn.disabled = true;

@@ -101,7 +101,7 @@ function settleDeaths(game) {
     game.damageQueue   = owed;
     player.heldRoll    = null;
     for (const key of ['pendingChoice', 'pendingItemDiscard', 'pendingSequence']) if (theirs(game[key])) game[key] = null;
-    if (game.pendingSequence?.defenderId === player.id) game.pendingSequence = null;
+    if ([game.pendingSequence?.defenderId, game.pendingSequence?.attackerId].includes(player.id)) game.pendingSequence = null;
     if (game.pendingChoice?.action?.from === player.id) game.pendingChoice = null;   // their trade offer
     const per = game.pendingEventRoll;
     if (per?.type === 'group') {
@@ -220,6 +220,12 @@ function plainDice(player, dice, note = '') {
   const idol = idolMod(player);
   return { dice: idol.length ? Math.min(MAX_DICE, dice + player.extraDice) : dice, note: [note, modText(idol)].filter(Boolean).join(', ') };
 }
+// Attacking or defending isn't a trait roll (rulebook p.13), so the Adrenaline Shot, the Candle and
+// room tokens like Drip don't count. Weapons (`mods`) and the Idol do.
+function combatDice(player, stat, mods = []) {
+  mods = [...mods, ...idolMod(player)];
+  return { dice: Math.min(MAX_DICE, player.stats[stat].value + mods.reduce((n, m) => n + m.amount, 0)), note: modText(mods) };
+}
 // Dice for an event's roll. `drawnBy` is whoever drew the card: only their Candle counts.
 function eventDice(game, per, player) {
   return per.stat ? traitDice(game, player, per.stat, [...(per.cardMod ? [per.cardMod] : []), ...candleMod(player, per.drawnBy)])
@@ -232,7 +238,7 @@ function owedRoll(game, player) {
   if (player.status !== 'alive' || player.heldRoll) return null;
   const per = game.pendingEventRoll, seq = game.pendingSequence;
   if (per && (per.type === 'group' ? per.pending.includes(player.id) : per.playerId === player.id)) {
-    const rules = CARD_DATA.events.find(c => c.name === per.cardName)?.rules || '';
+    const rules = [...CARD_DATA.events, ...CARD_DATA.items].find(c => c.name === per.cardName)?.rules || '';
     return { stat: per.stat || null, ...eventDice(game, per, player), title: per.cardName, need: rules, idol: true };
   }
   if (seq) {
@@ -240,7 +246,14 @@ function owedRoll(game, player) {
     const trait = (stat, title, need, mods = []) => ({ stat, ...traitDice(game, player, stat, mods), title, need, idol: true });
     if (seq.type === 'vault_attempt') return trait('knowledge', 'Opening the Vault', 'Needs 6 or more.');
     if (seq.type === 'npc_attack' && seq.step === 'defender_roll')
-      return trait(seq.defendStat, `Defending against ${seq.name}`, `The attack rolled ${seq.attackRoll.total}. If you roll less, you take the difference as damage.`, candleMod(player, seq.drawnBy));
+      return { stat: null, named: seq.defendStat, ...combatDice(player, seq.defendStat), title: `Defending against ${seq.name}`, need: `The attack rolled ${seq.attackRoll.total}. If you roll less, you take the difference as damage.`, idol: true };
+    if (seq.type === 'attack') {
+      const foe = (id) => game.players.find(p => p.id === id).name;
+      if (seq.step === 'dagger_roll')   return trait('knowledge', 'Sacrificial Dagger', '6+: no effect. 3-5: lose 1 from a mental trait. 0-2: take 2 dice of physical damage and lose your attack.');
+      if (seq.step === 'attacker_roll') return { stat: null, named: seq.stat, ...combatDice(player, seq.stat, seq.mods), title: `Attacking ${foe(seq.defenderId)}`, need: 'The higher total wins.', idol: true };
+      if (seq.step === 'defender_roll') return { stat: null, named: seq.stat, ...combatDice(player, seq.stat), title: `Defending against ${foe(seq.attackerId)}`, need: `The attack rolled ${seq.attackRoll.total}. The higher total wins.`, idol: true };
+      return null;
+    }
     if (seq.type === 'npc_attack' && seq.step === 'attacker_roll')
       return { stat: null, ...plainDice(player, seq.dice), title: `Rolling for ${seq.name}`, need: 'The higher total wins the attack.', idol: true };
     if (seq.step !== 'roll') return null;
@@ -283,7 +296,7 @@ function makeRoll(game, player, spec) {
     const called = player.calledTotal == null ? null : player.calledName ? Math.min(player.calledTotal, spec.dice * 2) : player.calledTotal;
     const calledName = called === null ? null : player.calledName || 'Angel Feather';
     player.calledTotal = null; player.calledName = null;
-    r = { stat: spec.stat || null, dice: spec.dice, note: spec.note || '', title: spec.title, need: spec.need || '', called, calledName,
+    r = { stat: spec.stat || null, named: spec.named || spec.stat || null, dice: spec.dice, note: spec.note || '', title: spec.title, need: spec.need || '', called, calledName,
       rolls: called === null ? rollDice(spec.dice).rolls : [], bonus: spec.stat ? player.rollBonus || 0 : 0 };
     if (spec.stat) player.rollBonus = 0;
     if (spec.idol) player.extraDice = 0;
@@ -293,12 +306,12 @@ function makeRoll(game, player, spec) {
       return null;
     }
   }
-  const { stat, dice, note, calledName, rolls, bonus } = r;
+  const { named, dice, note, calledName, rolls, bonus } = r;
   const extra = [calledName, bonus && bonusText(bonus)].filter(Boolean).join(', ');
   const tag   = [note, extra].filter(Boolean).join(', ');
   return { rolls, total: heldTotal(r), bonus, called: calledName, dice, note,
     diceList: calledName || rolls.join(', '),
-    label: (stat ? `${capWord(stat)} (${diceText(dice, note)})` : diceText(dice, note)) + (extra ? `, ${extra}` : ''),
+    label: (named ? `${capWord(named)} (${diceText(dice, note)})` : diceText(dice, note)) + (extra ? `, ${extra}` : ''),
     tag: tag ? ` [${tag}]` : '' };
 }
 const heldTotal = (r) => (r.called ?? r.rolls.reduce((a, b) => a + b, 0)) + r.bonus;
@@ -925,6 +938,7 @@ function advanceTurn(game, first) {
   game.musicRoom          = null;
   game.itemActs           = {};
   game.traded             = false;
+  game.attacked           = false;
   game.dropRoom           = null;
   game.pickRoom           = null;
   game.freeAttempts       = [];
@@ -1028,6 +1042,7 @@ function publicState(game) {
       skullWorks:    skullWorks(game, p),
       barrierSide:   p.barrierSide || null,
       pickUps:       pickUps(game, p),
+      attacks:       attackOptions(game, p),
       itemHandling:  Object.fromEntries(p.items.map(id => [id, itemHandling(game, p, id)])),
       extraDice:     p.extraDice || 0,
       owedRoll:      owedRoll(game, p),
@@ -1307,6 +1322,14 @@ function baseItemUse(game, player, itemId) {
   if (itemId === 'lucky_stone')  return { label: '', error: 'You can use this right after you roll.' };
   if (itemId === 'music_box')    return { label: game.musicOpen ? 'Close the Music Box' : 'Open the Music Box',
     error: useError(game, player) || stuckError(player) || (used ? 'Already used this turn.' : null) };
+  if (itemId === 'dynamite') {
+    const label = 'Throw the Dynamite', error = attackError(game, player), here = tileAt(game, player.position);
+    if (error) return { label, error };
+    const targets = here.placedDoors.filter(dir => !player.barrierSide || dir === player.barrierSide).map(dir => throughDoor(game, here, dir)).filter(Boolean)
+      .map(t => ({ t, names: inRoom(game, t).map(p => p.name) })).filter(({ names }) => names.length)
+      .map(({ t, names }) => ({ id: t.tileId, label: `Throw it into the ${t.tileDef.name}`, detail: `Hits ${names.join(', ')}. This is your attack this turn.` }));
+    return { label, error: targets.length ? null : 'Nobody is in a room through one of your doors.', targets };
+  }
   const yours = useError(game, player) || stuckError(player), oncePer = yours || (used ? 'Already used this turn.' : null);
   if (itemId === 'dark_dice') return { label: 'Roll the Dark Dice (3 dice)', error: oncePer };
   if (itemId === 'omen_mask') return { label: `${player.maskOn ? 'Take off' : 'Put on'} the Mask (Sanity 4+)`, error: oncePer };
@@ -1342,6 +1365,7 @@ function baseItemUse(game, player, itemId) {
       .map(s => `${capWord(s)} ${belowStart(p, s)} step${belowStart(p, s) > 1 ? 's' : ''}`).join(', ') + ' below start' }));
   return targets.length ? { label, error: null, targets } : { label, error: heal.none };
 }
+const inRoom = (game, tile) => game.players.filter(p => p.status === 'alive' && tileAt(game, p.position) === tile);
 const canSteal = (id) => id !== 'armor' && (canDrop(id) || id === 'blood_dagger');
 // Why this item can't be handed over or put down now, whoever does it
 const handError = (game, itemId) => !canDrop(itemId) ? "This card can't be dropped or traded."
@@ -1507,6 +1531,90 @@ function darkDice(game, player, total) {
   useUp(game, player, 'dark_dice');
   addLog(game, `All of ${player.name}'s traits drop to their lowest value, and the Dark Dice are gone.`);
   return 'All traits drop to their lowest value. The Dark Dice are gone.';
+}
+
+// ── Combat ───────────────────────────────────────────────────────────────────
+// Ways to attack besides bare hands. The dice are added to the trait, up to MAX_DICE.
+const WEAPONS = {
+  axe:                { stat: 'might',  add: 1 },
+  omen_spear:         { stat: 'might',  add: 2 },
+  sacrificial_dagger: { stat: 'might',  add: 3, cost: 'Knowledge roll first' },
+  blood_dagger:       { stat: 'might',  add: 3, cost: 'costs 1 Speed' },
+  revolver:           { stat: 'speed',  add: 1, distance: true },
+  omen_ring:          { stat: 'sanity', add: 0, cost: 'mental damage' },
+};
+const FREE_FOR_ALL = [31, 50];   // haunts without a traitor where heroes may attack each other
+function areOpponents(game, a, b) {
+  if (!game.hauntTriggered || a.id === b.id) return false;
+  return game.hiddenTraitor || FREE_FOR_ALL.includes(game.hauntScenario) || !!a.isTraitor !== !!b.isTraitor;
+}
+// The room through a door of this one, if the doors line up
+function throughDoor(game, tile, dir) {
+  const nb = neighbourCoord(tile.x, tile.y, dir), next = game.board[tile.floor][`${nb.x},${nb.y}`];
+  return tile.placedDoors.includes(dir) && next?.placedDoors.includes(opposite(dir)) ? next : null;
+}
+// Rooms in line of sight: straight through doors. Smoke blocks it.
+function roomsInSight(game, tile) {
+  const seen = [];
+  if (!tile || tile.tokens?.includes('smoke')) return seen;
+  for (const dir of ['north', 'east', 'south', 'west'])
+    for (let t = throughDoor(game, tile, dir); t && !t.tokens?.includes('smoke'); t = throughDoor(game, t, dir)) seen.push(t);
+  return seen;
+}
+const attackError = (game, player) => !game.hauntTriggered ? "You can't attack before the haunt starts."
+  : useError(game, player) || stuckError(player) || (game.attacked ? 'You already attacked this turn.' : null);
+// Every attack this explorer can make now: [{ targetId, weapon (null for bare hands), label, detail }]
+function attackOptions(game, player) {
+  if (attackError(game, player)) return [];
+  const ways  = [[null, { stat: 'might', add: 0 }], ...Object.entries(WEAPONS).filter(([id]) =>
+    player.items.includes(id) && !actError(game, id) && !game.itemsUsed?.includes(id))];
+  const sight = roomsInSight(game, tileAt(game, player.position));
+  return game.players.filter(p => p.status === 'alive' && areOpponents(game, player, p)).flatMap(foe => {
+    const near = sameRoom(player, foe), far = !near && sight.includes(tileAt(game, foe.position));
+    return ways.filter(([, w]) => near || (far && w.distance)).map(([weapon, w]) => {
+      const { dice, note } = combatDice(player, w.stat, weaponMods(weapon));
+      return { targetId: foe.id, weapon, label: weapon ? cardName(weapon) : 'Bare hands',
+        detail: [`${capWord(w.stat)}, ${diceText(dice, note)}`, w.cost, far && `from here, in the ${tileAt(game, foe.position).tileDef.name}`].filter(Boolean).join('; ') };
+    });
+  });
+}
+const weaponMods = (weapon) => WEAPONS[weapon]?.add ? [{ label: cardName(weapon), amount: WEAPONS[weapon].add }] : [];
+
+// Both have rolled. Winning by 2 or more physical damage in the same room lets the attacker steal instead.
+function compareAttack(game, seq) {
+  const atk = game.players.find(p => p.id === seq.attackerId), def = game.players.find(p => p.id === seq.defenderId);
+  const lead = seq.attackRoll.total - seq.defendRoll.total;
+  const hurt = lead - (def.items.includes('armor') ? 1 : 0);
+  const loot = seq.damageType === 'physical' && !seq.distance && hurt >= 2 ? def.items.filter(canSteal) : [];
+  if (!loot.length) return finishAttack(game, seq);
+  seq.step     = 'steal';
+  seq.playerId = atk.id;
+  seq.options  = [{ id: 'damage', label: `Deal ${hurt} damage` }, ...loot.map(id => ({ id, label: `Steal the ${cardName(id)}` }))];
+}
+function finishAttack(game, seq, stolen = null) {
+  const atk = game.players.find(p => p.id === seq.attackerId), def = game.players.find(p => p.id === seq.defenderId);
+  const lead = seq.attackRoll.total - seq.defendRoll.total;
+  game.pendingSequence = null;
+  const hit = (who, amount) => {
+    const dmg = dealDamage(game, who, seq.damageType, amount);
+    return `${who.name} ${dmg ? `takes ${dmg} ${seq.damageType} damage` : 'takes no damage'}${dmg < amount ? ' (Armor absorbs 1)' : ''}.`;
+  };
+  let outcome;
+  if (stolen) {
+    outcome = `${atk.name} wins by ${lead} and steals the ${cardName(stolen)} instead of dealing damage.`;
+    actItem(game, stolen, 'stole');
+    loseItem(game, def, stolen);
+    gainItem(game, atk, stolen);
+    if (stolen === 'blood_dagger') damageDie(game, def, 'physical', 2);
+  } else if (!lead)          outcome = 'A tie, so nobody is hurt.';
+  else if (lead > 0)         outcome = `${atk.name} wins by ${lead}. ${hit(def, lead)}`;
+  else if (seq.distance)     outcome = `${def.name} wins, but ${atk.name} is too far away to be hurt.`;
+  else                       outcome = `${def.name} wins by ${-lead}. ${hit(atk, -lead)}`;
+  addLog(game, `${atk.name} attacks ${def.name}: ${seq.attackRoll.total} against ${seq.defendRoll.total}. ${outcome}`);
+  recordRoll(game, `${atk.name} attacks ${def.name}`, [
+    { playerId: atk.id, name: atk.name, label: `Attacks with ${seq.attackRoll.label}`, rolls: seq.attackRoll.rolls, total: seq.attackRoll.total, outcome: '' },
+    { playerId: def.id, name: def.name, label: `Defends with ${seq.defendRoll.label}`, rolls: seq.defendRoll.rolls, total: seq.defendRoll.total, outcome },
+  ], true);
 }
 
 function useUp(game, player, itemId) {
@@ -2652,6 +2760,36 @@ io.on('connection', (socket) => {
     }
 
     // ── Unseen attacker: attacker rolls, then defender rolls ─────────────
+    if (seq.type === 'attack') {
+      if (!['dagger_roll', 'attacker_roll', 'defender_roll'].includes(seq.step)) return callback({ok:false,error:'Make your choice first.'});
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      const { rolls, total, called, label, diceList, tag } = roll;
+      if (seq.step === 'dagger_roll') {
+        addLog(game, `${player.name} grips the Sacrificial Dagger: Knowledge${tag} ${total} (${diceList}).`);
+        if (total <= 2) {
+          game.pendingSequence = null;
+          const lines = captureLog(game, () => damageDie(game, player, 'physical', 2));
+          recordRoll(game, 'Sacrificial Dagger', [{ playerId: player.id, name: player.name, label, rolls, total,
+            outcome: `The dagger twists in ${player.name}'s hand, and the attack is lost. ${lines.join(' ')}` }], true);
+        } else {
+          seq.daggerTotal = total;
+          seq.step = total <= 5 ? 'dagger_cost' : 'attacker_roll';
+        }
+      } else if (seq.step === 'attacker_roll') {
+        seq.attackRoll = { rolls, total, called, label };
+        seq.step       = 'defender_roll';
+        seq.playerId   = seq.defenderId;
+        addLog(game, `${player.name} attacks with ${total} (${diceList}).`);
+      } else {
+        seq.defendRoll = { rolls, total, called, label };
+        compareAttack(game, seq);
+      }
+      touchGame(game); saveGame(game);
+      callback({ok:true, total});
+      return broadcastState(game);
+    }
+
     if (seq.type === 'npc_attack') {
       if (seq.step === 'attacker_roll') {
         const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
@@ -2915,6 +3053,23 @@ io.on('connection', (socket) => {
       return;
     }
 
+    if (seq.type === 'attack' && seq.step === 'dagger_cost') {
+      if (!['sanity', 'knowledge'].includes(choice)) return callback({ok:false,error:'Choose Sanity or Knowledge.'});
+      adjustStat(player, choice, -1, game.hauntTriggered);
+      addLog(game, `${player.name} loses 1 ${capWord(choice)} to the Sacrificial Dagger.`);
+      seq.step = 'attacker_roll';
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      return broadcastState(game);
+    }
+    if (seq.type === 'attack' && seq.step === 'steal') {
+      if (!seq.options.some(o => o.id === choice)) return callback({ok:false,error:'Pick one of the choices shown.'});
+      finishAttack(game, seq, choice === 'damage' ? null : choice);
+      touchGame(game); saveGame(game);
+      callback({ok:true});
+      return broadcastState(game);
+    }
+
     callback({ok:false,error:'Unknown choice step.'});
   });
 
@@ -3022,6 +3177,31 @@ io.on('connection', (socket) => {
     actItem(game, itemId, 'picked up');
     addLog(game, `${player.name} picks up the ${cardName(itemId)} in the ${here.tileDef.name}.`);
     gainItem(game, player, itemId);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+
+  // ── Attack an opponent: once a turn, during the haunt ──────────────────
+  socket.on('game:attack', ({ token, targetId, weapon }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found, error = attackError(game, player);
+    if (error) return callback({ok:false,error});
+    weapon = weapon || null;
+    if (!attackOptions(game, player).some(o => o.targetId === targetId && o.weapon === weapon))
+      return callback({ok:false,error:"You can't make that attack."});
+    const foe = game.players.find(p => p.id === targetId), stat = WEAPONS[weapon]?.stat || 'might';
+    game.attacked = true;
+    if (weapon) actItem(game, weapon, 'attacked with');
+    addLog(game, `${player.name} attacks ${foe.name}${weapon ? ` with the ${cardName(weapon)}` : ''}!`);
+    if (weapon === 'blood_dagger') {
+      adjustStat(player, 'speed', -1, game.hauntTriggered);
+      addLog(game, `${player.name} loses 1 Speed to the Blood Dagger.`);
+    }
+    game.pendingSequence = { type: 'attack', step: weapon === 'sacrificial_dagger' ? 'dagger_roll' : 'attacker_roll',
+      playerId: player.id, attackerId: player.id, defenderId: foe.id, weapon, stat, mods: weaponMods(weapon),
+      damageType: stat === 'sanity' ? 'mental' : 'physical', distance: !sameTile(player, foe) };
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -3213,6 +3393,13 @@ io.on('connection', (socket) => {
       loseItem(game, victim, stolen);
       gainItem(game, player, stolen);
       if (stolen === 'blood_dagger') damageDie(game, victim, 'physical', 2);
+    } else if (itemId === 'dynamite') {
+      const tile = findTileObj(game, targetId), hit = inRoom(game, tile);
+      useUp(game, player, itemId);
+      game.attacked = true;
+      addLog(game, `${player.name} throws the Dynamite into the ${tile.tileDef.name}! ${hit.map(p => p.name).join(', ')} must make a Speed roll of 5+.`);
+      game.pendingEventRoll = { type: 'group', stat: 'speed', pending: hit.map(p => p.id), results: {}, cardName: 'Dynamite', thresholds: [
+        { min: 5, max: 99, effects: [] }, { min: 0, max: 4, effects: [{ type: 'damage', damageType: 'physical', amount: 4 }] }] };
     } else if (itemId === 'omen_dog') {
       const [what, id] = targetId.split(':');
       if (what === 'take') {

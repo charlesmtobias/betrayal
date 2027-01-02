@@ -97,15 +97,15 @@ test('Candle: 1 more die on trait rolls of an event you drew, and only those', a
   assert.equal((await send(0, 'game:eventRoll')).rolls.length, 4);
 });
 
-test('Candle counts when defending in an event you drew', async () => {
+test('Candle does not count when defending: that is not a trait roll', async () => {
   const { game, players: [ann, , cat], send } = await holding(['candle']);
   holdEvent(game, 'creepy_puppet');
   await send(0, 'game:resolveCard');
   assert.equal(game.pendingSequence.playerId, cat.id);
   await send(2, 'game:advanceSequence');
-  assert.equal(publicState(game).players.find(p => p.id === ann.id).owedRoll.dice, 5);
+  assert.equal(publicState(game).players.find(p => p.id === ann.id).owedRoll.dice, 4);
   await send(0, 'game:advanceSequence');
-  assert.equal(game.rollResult.entries[1].rolls.length, 5);
+  assert.equal(game.rollResult.entries[1].rolls.length, 4);
 });
 
 // ── Before the roll ──

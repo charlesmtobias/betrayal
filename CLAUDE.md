@@ -50,6 +50,12 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - Exploring goes on in the haunt: check `inPlay(game)`, not the phase.
 - Deaths are settled only in `settleDeaths`, on every broadcast; it also clears anything waiting for the dead. A new kind of pending state must be added there.
 
+## HAUNT, STEP 2 (combat between explorers) — built, not play-tested
+- `attackOptions` lists every attack the active explorer can make (published as `players[].attacks`, drawn by the client); `game:attack {targetId, weapon}` checks it again. One a turn (`game.attacked`), Dynamite included. Weapons are in `WEAPONS`; who may fight whom in `areOpponents` (haunts 31 and 50 and hidden-traitor haunts: anyone).
+- `pendingSequence` type `attack`: dagger_roll → dagger_cost → attacker_roll → defender_roll → steal (`compareAttack`, `finishAttack`).
+- Attacking and defending are NOT trait rolls (rulebook p.13): use `combatDice`. Drip, Smoke, Blessing, Candle and the Adrenaline Shot don't count; the Idol and weapons do. This also holds for the Groundskeeper, Puppet and Bite.
+- Stealing needs 2+ physical damage left after Armor, from the same room, and only the attacker can. Line of sight (`roomsInSight`): straight through doors, blocked by Smoke, not by barriers.
+
 ## ITEMS, SLICE 1 — built, not play-tested
 Healing Salve, Smelling Salts, Medical Kit, Puzzle Box, Adrenaline Shot. `itemUse(game, player, itemId)` says whether an item works now, on whom, or why not; it is published as `players[].itemUse`, the client only draws it, and `game:useItem {itemId, targetId}` checks it again. `game.itemsUsed` holds once-per-turn uses. `player.rollBonus` is the Adrenaline Shot's +4. Healing compares track positions, not numbers, because tracks repeat values.
 
@@ -74,8 +80,9 @@ Drop, trade, Pickpocket's Gloves, Dark Dice, Mask, Spirit Board, Dog, Skull; plu
 ## OPEN
 - Collapsed Room: a safe Speed roll keeps the remaining moves (confirmed by Charles); falling still ends movement, even if the basement room has no card. Later intentional falls aren't built.
 - Dog simplifications: one trip a turn either fetches or carries one item, not both; it doesn't use Secret Passages. A Secret Passage token in a barrier room should stay on one side; now it works from both.
-- Haunt, next steps: combat with weapons, then monsters (their turn comes after the traitor's, even if the traitor is dead), then one full scenario, the rest in batches. Also unbuilt: win/loss detection (nothing ends the game yet), each haunt's "Right Now" setup, the traitor's powers (ignoring harmful room text and event cards, choosing the elevator's floor), opponents slowing you down, a hidden traitor revealing themselves, companions going to whoever enters the room. `game:secret` text is placeholder.
-- Items for the haunt: weapons, Dynamite, Ring, Crystal Ball, Bottle and the Bell's roll.
+- Haunt, next steps: opponents slowing you down, then monsters (their turn comes after the traitor's, even if the traitor is dead), then one full scenario, the rest in batches. Also unbuilt: win/loss detection (nothing ends the game yet), each haunt's "Right Now" setup, the traitor's powers (ignoring harmful room text and event cards, choosing the elevator's floor), a hidden traitor revealing themselves, companions going to whoever enters the room. `game:secret` text is placeholder.
+- Rules question for Charles: does Armor count when checking for the 2 damage needed to steal? Currently yes.
+- Items for the haunt: Crystal Ball, Bottle and the Bell's roll.
 - Rules confirmed by Charles: Smelling Salts need the same room; used cards never return to the deck; whoever picks up a card that gives traits gains them; Shrieking Wind can take an omen, but not a companion; leaving by passage or stairs still needs the exit roll.
 - Rules questions for Charles on items: healing items only on your own turn; a used Adrenaline Shot waits for your next trait roll, even on a later turn (same for the Idol and Angel Feather); carrying the open Music Box into a room doesn't make the holder roll, only starting a turn with it does; reroll items and the Angel Feather don't work on damage dice.
 - Lobbies are not saved (only started games are), so a redeploy ends any game still in the lobby. Players get a message and go back to the start screen.
