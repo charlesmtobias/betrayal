@@ -442,6 +442,9 @@
     .peek-card { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
     .peek-text { font-size: 15px; color: var(--soft); white-space: pre-line; }
     .peek-up { width: 48px; flex: none; text-align: center; }
+    .passage-pick { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid #56565f; background: var(--tile-none); color: var(--bright); font: inherit; }
+    .seq-btn.ending-leave { background: var(--tile-none); color: var(--bright); border: 1px solid #56565f; }
+    .haunt-token { color: #ff8ea3; }
     .monster-note { font-size: 15px; color: var(--soft); }
     .vault-btn.monster-pick { background: var(--tile-none); color: var(--bright); border: 1px solid #56565f; }
     .vault-btn.monster-pick.picked { border-color: #ff8ea3; }
@@ -718,6 +721,15 @@
       <div class="haunt-secret-text" id="haunt-secret-text"></div>
     </div>
     <button class="haunt-dismiss" onclick="document.getElementById('haunt-overlay').classList.remove('visible')">I have read my objectives</button>
+  </div>
+</div>
+
+<div class="haunt-overlay" id="ending-overlay">
+  <div class="sheet">
+    <div class="haunt-title" id="ending-title"></div>
+    <div class="haunt-secret-text" id="ending-text"></div>
+    <button class="haunt-dismiss" id="ending-close">Look around the house</button>
+    <button class="seq-btn ending-leave" id="ending-leave">Leave the game</button>
   </div>
 </div>
 
@@ -1056,6 +1068,7 @@ socket.on('game:state', (state) => {
   renderHUD(state);
   renderBoard(state);
   showRollResult(state);
+  showEnding(state);
 });
 
 // ── HUD ────────────────────────────────────────────────────────────────────────
@@ -1066,14 +1079,14 @@ function renderHUD(state) {
 
   const turnName = document.getElementById('hud-turn-name');
   const monsterTurn = state.monsterTurn, myMonsters = !!monsterTurn && monsterTurn.controllerId === session?.playerId;
-  turnName.textContent = monsterTurn ? (myMonsters ? "Your monsters' turn" : "The monsters' turn") : isMyTurn ? 'Your turn' : activePlayer ? `${activePlayer.name}'s turn` : '—';
+  turnName.textContent = state.ending ? state.ending.title : monsterTurn ? (myMonsters ? "Your monsters' turn" : "The monsters' turn") : isMyTurn ? 'Your turn' : activePlayer ? `${activePlayer.name}'s turn` : '—';
   turnName.classList.toggle('mine', isMyTurn || myMonsters);
 
   const movesEl    = document.getElementById('hud-moves');
   const movesLabel = document.getElementById('hud-moves-label');
   if (state.movesRemaining === null) {
     movesEl.textContent    = '';
-    movesLabel.textContent = monsterTurn ? '' : 'not started';
+    movesLabel.textContent = monsterTurn || state.ending ? '' : 'not started';
   } else if (isMyTurn && me?.stuck?.length) {
     movesEl.textContent    = '';
     movesLabel.textContent = `${me.stuck[0].text} — can't act`;
@@ -1086,7 +1099,7 @@ function renderHUD(state) {
   // Top bar
   const alive  = state.players.filter(p => p.status === 'alive');
   const at     = state.players.findIndex(p => p.id === (monsterTurn?.controllerId || state.activePlayerId));
-  const nextUp = [...state.players.slice(at + 1), ...state.players.slice(0, at + 1)].find(p => p.status === 'alive');
+  const nextUp = !state.ending && [...state.players.slice(at + 1), ...state.players.slice(0, at + 1)].find(p => p.status === 'alive');
   document.getElementById('turn-order').innerHTML = alive.map(p => {
     const active = p.id === state.activePlayerId;
     return `<div class="turn-chip${active ? ' active' : ''}">${dot(p)}<span class="chip-name">${p.id === me?.id ? 'You' : escHtml(p.name)}</span>` +
@@ -1163,6 +1176,19 @@ function renderHUD(state) {
     }
   }
   showAttack(me);
+  const extra = (text, cls, run) => {
+    const b = document.createElement('button');
+    b.className = `vault-btn visible ${cls}`;
+    b.textContent = text;
+    b.addEventListener('click', () => run(b));
+    ta.appendChild(b);
+  };
+  if (canAct) for (const a of me.hauntActions || []) {
+    extra(a.stat ? `${a.label} (${cap(a.stat)} ${a.need}+, ${traitDiceText(me, a.stat)})` : a.label, 'haunt-act', (b) => {
+      b.disabled = true;
+      socket.emit('game:hauntAct', { token: session.token, actionId: a.id }, (res) => { if (!res.ok) { console.warn(res.error); b.disabled = false; } });
+    });
+  }
   if (myMonsters && !hasInteraction && !state.pendingDamage) renderMonsterTurn(state, ta);
   if (canAct && me.attacks?.length) {
     const b = document.createElement('button');
@@ -1171,6 +1197,8 @@ function renderHUD(state) {
     b.addEventListener('click', () => { attackOpen = true; showAttack(me); });
     ta.appendChild(b);
   }
+  if (state.ending) extra('Show the result', 'monster-pick', () => { endingSeen = false; showEnding(gameState); });
+  else if (mySecret) extra('📜 Your objective', 'monster-pick goal-btn', () => showSecret());
   if (canAct && me.canUseSaved) {
     const b = document.createElement('button');
     b.className = 'vault-btn visible saved-btn';
@@ -1265,7 +1293,7 @@ function renderHUD(state) {
     const pd = state.pendingDamage;
     dmgBanner.classList.add('visible');
     document.getElementById('damage-desc').textContent =
-      `Take ${pd.remaining} ${pd.type === 'any' ? '' : pd.type + ' '}damage. Choose a trait to lower.`;
+      `Take ${pd.remaining} ${pd.type === 'any' ? '' : pd.type + ' '}damage. ${pd.only ? `This attack lowers ${cap(pd.only)} first.`.replace(' first', pd.only === 'might' ? '' : ' first') : 'Choose a trait to lower.'}`;
 
     const btns = document.getElementById('damage-stat-btns');
     btns.innerHTML = '';
@@ -1273,7 +1301,7 @@ function renderHUD(state) {
     const statOptions = pd.type === 'physical' ? ['speed','might']
                       : pd.type === 'mental'   ? ['sanity','knowledge']
                       : ['speed','might','sanity','knowledge'];
-    statOptions.forEach(stat => {
+    statOptions.filter(stat => !pd.only || stat === pd.only).forEach(stat => {
       const cat = ['speed','might'].includes(stat) ? 'physical' : 'mental';
       const val = me?.stats[stat]?.value ?? '?';
       const btn = document.createElement('button');
@@ -1542,6 +1570,14 @@ function renderBoard(state) {
       foot.appendChild(drop);
     }
 
+    // Things and companions the haunt put here
+    for (const t of (state.hauntTokens || []).filter(q => q.tileId === tile.tileId)) {
+      const mark = document.createElement('div');
+      mark.className = 'dropped-items haunt-token';
+      mark.textContent = `${t.icon} ${t.name}`;
+      foot.appendChild(mark);
+    }
+
     // Stair button — shown on my current tile if I'm on stairs and can move
     const special = tile.tileDef.special;
     if (isMyTile && myOnStairs && isStairTile(tile)) {
@@ -1609,8 +1645,8 @@ function renderBoard(state) {
       for (const m of monsters) {
         const token = document.createElement('div');
         token.className = `player-token monster-token${m.stunned ? ' stunned' : ''}`;
-        token.textContent = m.name[0].toUpperCase();
-        token.title = `${m.name}${m.stunned ? ' (stunned)' : ''}: ${Object.entries(m.stats).map(([s, v]) => `${cap(s)} ${v}`).join(', ')}`;
+        token.textContent = m.name.replace(/^The /, '')[0].toUpperCase();
+        token.title = `${m.name}${m.stunned ? ' (stunned)' : ''}: ${Object.entries(m.stats).map(([s, v]) => `${cap(s)} ${v}`).join(', ')}${m.items?.length ? `. Carries: ${m.items.map(id => ALL_CARDS[id]?.name || id).join(', ')}` : ''}`;
         row.appendChild(token);
       }
       el.appendChild(row);
@@ -1948,14 +1984,14 @@ function showSequenceModal(state) {
     modal.classList.add('visible');
     const name = (id) => escHtml([...state.players, ...(state.monsters || [])].find(p => p.id === id)?.name);
     const atk = name(seq.attackerId), def = name(seq.defenderId), trait = cap(seq.stat);
-    const weapon = seq.weapon ? ` with the ${escHtml(ALL_CARDS[seq.weapon]?.name || 'weapon')}` : '';
+    const weapon = seq.spell ? ' with the banishing spell' : seq.weapon ? ` with the ${escHtml(ALL_CARDS[seq.weapon]?.name || 'weapon')}` : '';
     const choices = (list) => list.map(o => `<button class="event-choice-btn" data-choice="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('');
     const rollBtn = (verb, stat) => `<button class="seq-btn" id="seq-next-btn">${verb}: roll ${stat} (${diceText(me.owedRoll?.dice, me.owedRoll?.note)})</button>`;
     const totals  = `${atk} rolled <strong>${seq.attackRoll?.total}</strong>`;
     const steps = {
       dagger_roll:   ['🗡️', 'Sacrificial Dagger', `${atk} must make a Knowledge roll before attacking ${def}.<br>6 or more: no effect. 3 to 5: lose 1 from a mental trait. 2 or less: take 2 dice of physical damage and lose the attack.`, () => rollBtn('Grip it', 'Knowledge')],
       dagger_cost:   ['🗡️', 'Sacrificial Dagger', `A total of ${seq.daggerTotal}: ${atk} loses 1 from a mental trait, then attacks.`, () => choices(['sanity', 'knowledge'].map(s => ({ id: s, label: `${cap(s)} (now ${me.stats[s].value})` })))],
-      attacker_roll: ['⚔️', `${atk} attacks ${def}${weapon}!`, `Both roll ${trait}. Whoever rolls lower takes the difference as ${seq.damageType} damage${(state.monsters || []).some(q => q.id === seq.defenderId) ? '; a beaten monster is stunned instead' : ''}${seq.distance ? `, but ${atk} is out of reach` : ''}.`, () => rollBtn('Attack', trait)],
+      attacker_roll: ['⚔️', `${atk} attacks ${def}${weapon}!`, `Both roll ${trait}. Whoever rolls lower takes the difference as ${seq.damageType} damage${(state.monsters || []).some(q => q.id === seq.defenderId) ? (seq.spell ? '; if the spell wins, the monster is gone for good' : '; a beaten monster is stunned instead') : ''}${seq.distance ? `, but ${atk} is out of reach` : ''}.`, () => rollBtn('Attack', trait)],
       defender_roll: ['🛡️', `${atk} attacks ${def}${weapon}!`, `${totals} (${rollsText(seq.attackRoll)}).`, () => rollBtn('Defend', trait)],
       steal:         ['⚔️', `${atk} wins!`, `${totals} against ${def}'s <strong>${seq.defendRoll?.total}</strong>. ${atk} can steal an item instead of dealing the damage.`, () => choices(seq.options)],
     };
@@ -2000,6 +2036,19 @@ function showSequenceModal(state) {
       <div class="seq-body">${state.omenCount} omen${state.omenCount === 1 ? ' has' : 's have'} been drawn. The haunt begins if the total is <strong>less than ${state.omenCount}</strong>.</div>
       ${isMe ? '<button class="seq-btn" id="seq-next-btn">Roll 6 dice</button>' : `<div class="seq-body">${escHtml(state.players.find(p => p.id === seq.playerId)?.name)} is rolling…</div>`}`;
     bindSeqButton();
+    return;
+  }
+
+  // ── A roll the haunt asks for ──────────────────────────────────────────
+  if (seq.type === 'haunt_step') {
+    modal.classList.add('visible');
+    sheet.innerHTML = `
+      <div class="seq-icon">${seq.icon}</div>
+      <div class="seq-title">${escHtml(seq.title)}</div>
+      <div class="seq-body">Needs a ${cap(seq.stat)} roll of ${seq.target} or more.</div>
+      ${isMe ? `<button class="seq-btn" id="seq-next-btn">Roll ${cap(seq.stat)} (${rollDiceText(me, seq.stat)})</button>`
+        : `<div class="seq-body">${escHtml(state.players.find(p => p.id === seq.playerId)?.name)} is rolling…</div>`}`;
+    if (isMe) bindSeqButton();
     return;
   }
 
@@ -2317,9 +2366,18 @@ function renderMonsterTurn(state, box) {
     box.appendChild(note);
     for (const t of m.targets) button(`⚔️ Attack ${t.name} (${t.detail})`, 'monster-attack', send('game:monsterAttack', { monsterId: m.id, targetId: t.id }));
     for (const s of m.steps)   button(`Move to the ${s.name}`, 'monster-step', send('game:monsterMove', { monsterId: m.id, tileId: s.id }));
+    for (const id of m.pickUps || []) button(`🎒 Pick up the ${ALL_CARDS[id]?.name || 'item'}`, 'monster-take', send('game:monsterPickUp', { monsterId: m.id, itemId: id }));
+    if (m.passages?.length) {
+      const pick = document.createElement('select');
+      pick.className = 'passage-pick';
+      pick.innerHTML = '<option value="">Secret passage to any room…</option>' + ['ground', 'upper', 'basement'].map(f =>
+        `<optgroup label="${cap(f)}">${m.passages.filter(t => t.floor === f).map(t => `<option value="${escHtml(t.id)}">${escHtml(t.name)}</option>`).join('')}</optgroup>`).join('');
+      pick.addEventListener('change', () => { if (pick.value) send('game:monsterMove', { monsterId: m.id, tileId: pick.value })(pick); });
+      box.appendChild(pick);
+    }
     if (ready.length === 1) button('Show on the map', 'monster-pick', () => look(m.id));
   }
-  button("End the monsters' turn", 'monster-pick monster-end', send('game:endMonsterTurn', {}));
+  button(state.monsterTurn.must || "End the monsters' turn", 'monster-pick monster-end', send('game:endMonsterTurn', {})).disabled = !!state.monsterTurn.must;
 }
 
 // Who to attack, and with what. The server lists every attack I can make now.
@@ -2488,7 +2546,10 @@ document.getElementById('btn-resolve').addEventListener('click', () => {
 });
 
 // ── Haunt secret ─────────────────────────────────────────────────────────────────
-socket.on('game:secret', (secret) => {
+let mySecret = null, endingSeen = false;
+socket.on('game:secret', (secret) => { mySecret = secret; showSecret(); if (gameState) renderHUD(gameState); });
+function showSecret() {
+  const secret = mySecret;
   const overlay   = document.getElementById('haunt-overlay');
   const roleLabel = document.getElementById('haunt-role-label');
   const roleText  = document.getElementById('haunt-secret-text');
@@ -2511,7 +2572,18 @@ socket.on('game:secret', (secret) => {
   }
   roleText.innerHTML = text;
   overlay.classList.add('visible');
-});
+}
+function showEnding(state) {
+  const overlay = document.getElementById('ending-overlay');
+  if (state.ending) {
+    document.getElementById('haunt-overlay').classList.remove('visible');
+    document.getElementById('ending-title').textContent = state.ending.title;
+    document.getElementById('ending-text').textContent  = state.ending.text;
+  }
+  overlay.classList.toggle('visible', !!state.ending && !endingSeen);
+}
+document.getElementById('ending-close').addEventListener('click', () => { endingSeen = true; showEnding(gameState); });
+document.getElementById('ending-leave').addEventListener('click', () => { localStorage.removeItem('betrayal_session'); window.location.reload(); });
 
 // ── Game expired ──────────────────────────────────────────────────────────────────
 socket.on('game:expired', ({ message }) => {

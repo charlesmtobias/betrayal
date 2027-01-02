@@ -63,6 +63,13 @@ Lobby (code, name, two-panel character pick with pip tracks, host start, rejoin,
 - The server makes the monsters' rolls (`monsterRoll`); items never change them. A beaten monster is stunned until the end of its next turn. Stealing involving monsters isn't built (some haunts allow it).
 - `monsterSteps`: never explores, ignores barriers and exit rolls, climbs the Coal Chute, Collapsed Room (`game.belowCollapsed`) and Gallery. It picks a barrier side when the monsters' turn ends.
 
+## HAUNT 1, THE MUMMY WALKS — built start to finish, not play-tested
+- Each built haunt is a file in `server/haunts/`, listed in `SCENARIOS` (end of `index.js`), which passes it the helpers it needs. `scenario(game)` is undefined for haunts without a file (and for games saved before it had one). Everything a haunt remembers goes in `game`.
+- A haunt file has: `setup`, `guide` (both sides' instructions, in our own words: never copy the handbooks' text), `check` (every broadcast: wins, questions), `actions`/`act`/`rolled` (buttons on your turn, `game:hauntAct`, `haunt_step` rolls), `chosen` (answers to `askChoice` with kind `haunt`), `omenSearch`, `attackWays`/`isSpell`/`spellWon`.
+- Monster options (`addMonster`): items, custody, immune, damageOrder, mustAttack, passageOn.
+- `endGame(game, side, text)` sets phase `over` and `game.ending`; `inPlay` is then false, so nothing can be done.
+- Companions without an owner are in `game.companions` (`placeCompanion`, `checkCompanions`): whoever ENTERS the room gets them, in every haunt. Things on the board belong to a room (`tileId`), not a spot: `game.hauntTokens`.
+
 ## ITEMS, SLICE 1 — built, not play-tested
 Healing Salve, Smelling Salts, Medical Kit, Puzzle Box, Adrenaline Shot. `itemUse(game, player, itemId)` says whether an item works now, on whom, or why not; it is published as `players[].itemUse`, the client only draws it, and `game:useItem {itemId, targetId}` checks it again. `game.itemsUsed` holds once-per-turn uses. `player.rollBonus` is the Adrenaline Shot's +4. Healing compares track positions, not numbers, because tracks repeat values.
 
@@ -87,8 +94,9 @@ Drop, trade, Pickpocket's Gloves, Dark Dice, Mask, Spirit Board, Dog, Skull; plu
 ## OPEN
 - Collapsed Room: a safe Speed roll keeps the remaining moves (confirmed by Charles); falling still ends movement, even if the basement room has no card. Later intentional falls aren't built.
 - Dog simplifications: one trip a turn either fetches or carries one item, not both; it doesn't use Secret Passages. A Secret Passage token in a barrier room should stay on one side; now it works from both.
-- Haunt, next steps: one full scenario (suggested: haunt 1, The Mummy), the rest in batches. Also unbuilt: win/loss detection (nothing ends the game yet), each haunt's "Right Now" setup, the traitor's powers (ignoring harmful room text and event cards, choosing the elevator's floor, being freed from Webs/Debris), monsters riding the Mystic Elevator (for now it's an ordinary room to them), placing the basement stairs when monsters are stuck below, a hidden traitor revealing themselves, companions going to whoever enters the room. `game:secret` text is placeholder.
+- Haunt, next steps: the other 49 scenarios, in batches; until then those haunts have no setup, monsters or ending. Also unbuilt: the traitor's powers (ignoring harmful room text and event cards, choosing the elevator's floor, being freed from Webs/Debris), monsters riding the Mystic Elevator (for now it's an ordinary room to them), placing the basement stairs when monsters are stuck below, a hidden traitor revealing themselves. `game:secret` text is placeholder for haunts without a file.
 - Rules question for Charles: in a haunt with a hidden traitor, do monsters slow and attack everyone? Currently yes, so nobody is given away; and with no open traitor the haunt revealer moves them.
+- Rules questions for Charles on the Mummy: when stunned it drops its items but keeps the Girl; the spell needs the Book in the hands of a living hero in the room; the Mummy takes the Girl by entering her room; its steal needs a win by 2 before Armor.
 - Rules question for Charles: does Armor count when checking for the 2 damage needed to steal? Currently yes.
 - Items for the haunt: Crystal Ball, Bottle and the Bell's roll.
 - Rules confirmed by Charles: Smelling Salts need the same room; used cards never return to the deck; whoever picks up a card that gives traits gains them; Shrieking Wind can take an omen, but not a companion; leaving by passage or stairs still needs the exit roll.

@@ -89,7 +89,10 @@ function settleDeaths(game) {
     if (player.status !== 'alive' || !Object.values(player.stats).some(s => s.index === 0)) continue;
     player.status = 'dead';
     const tile = tileAt(game, player.position);
-    if (tile) tile.droppedItems = [...(tile.droppedItems || []), ...player.items.filter(id => id !== 'omen_bite')];
+    if (tile) {
+      tile.droppedItems = [...(tile.droppedItems || []), ...player.items.filter(id => id !== 'omen_bite' && !COMPANIONS[id])];
+      player.items.filter(id => COMPANIONS[id]).forEach(id => placeCompanion(game, id, tile));
+    }
     player.items = [];
     addLog(game, `💀 ${player.name} has died!`);
     if (game.hiddenTraitor) addLog(game, `${player.name} was ${player.isTraitor ? 'the traitor' : 'not the traitor'}.`);
@@ -259,6 +262,7 @@ function owedRoll(game, player) {
     if (seq.step !== 'roll') return null;
     if (seq.type === 'haunt_roll')
       return { stat: null, dice: 6, note: '', title: 'Haunt Roll', need: `The haunt begins if the total is less than ${game.omenCount}.`, idol: false };
+    if (seq.type === 'haunt_step') return trait(seq.stat, seq.title, `Needs ${seq.target} or more.`);
     if (seq.type === 'collapsed_room') return trait('speed', 'Collapsed Room', 'Needs 5 or more.');
     if (seq.type === 'music_box')      return trait('sanity', 'Music Box', 'Needs 4 or more, or your turn ends.');
     if (seq.type === 'barrier_cross' || seq.type === 'exit_roll') return trait(seq.stat, seq.tileName, `Needs ${seq.target} or more.`);
@@ -344,10 +348,15 @@ function afterArmor(game, player, type, amount) {
   return amount - 1;
 }
 // All damage starts here. Returns how much the explorer has to take.
-function dealDamage(game, player, type, rolled) {
+// Damage with an `order` lowers the first trait to its lowest number, then the second (the Mummy's attacks)
+function damageOnly(game) {
+  const pd = game.pendingDamage;
+  return pd?.order ? pd.order[game.players.find(p => p.id === pd.playerId).stats[pd.order[0]].index > 1 ? 0 : 1] : null;
+}
+function dealDamage(game, player, type, rolled, more = {}) {
   const amount = afterArmor(game, player, type, rolled);
   if (amount > 0) {
-    queueDamage(game, { playerId: player.id, type, amount, remaining: amount });
+    queueDamage(game, { playerId: player.id, type, amount, remaining: amount, ...more });
     addLog(game, `${player.name} must take ${amount} ${type} damage.`);
   } else if (rolled <= 0) {
     addLog(game, `${player.name} rolls 0 — no ${type} damage.`);
@@ -434,7 +443,7 @@ function placementOptions(game, tile, targetFloor, excludeKey) {
 function relocateTile(game, tile, dest) {
   const oldFloor = tile.floor;
   const oldKey   = `${tile.x},${tile.y}`;
-  const riders   = game.players.filter(p =>
+  const riders   = [...game.players, ...(game.monsters || [])].filter(p =>
     p.position.floor === oldFloor && p.position.x === tile.x && p.position.y === tile.y);
   delete game.board[oldFloor][oldKey];
   tile.floor       = dest.floor;
@@ -444,7 +453,7 @@ function relocateTile(game, tile, dest) {
   tile.placedDoors = rotateDoors(tile.tileDef.doors, dest.rotation);
   game.board[dest.floor][`${dest.x},${dest.y}`] = tile;
   riders.forEach(p => { p.position = { floor: dest.floor, x: dest.x, y: dest.y }; p.barrierSide = null; });
-  return riders;
+  return riders.filter(p => !p.isMonster);
 }
 
 function elevatorOptions(game, seq) {
@@ -515,8 +524,21 @@ function applyOmenOnDraw(game, player, omen) {
 // ── Haunt roll (always 6 dice; triggers if total < omen count) ─────────────
 // A room with an event / item / omen symbol was just discovered: its card is drawn.
 // Used by normal movement AND by effects that discover rooms (falling through the Collapsed Room).
-function triggerRoomCard(game, player, tile) {
+function triggerRoomCard(game, player, tile, picked = null) {
   if (!tile.tileDef.cardType || tile.cardDrawn) return false;
+  // Some haunts have you take a certain omen from the stack instead of drawing
+  const search = tile.tileDef.cardType === 'omen' && inPlay(game) ? scenario(game)?.omenSearch?.(game, player) || [] : [];
+  if (search.length > 1 && !picked) {
+    game.movesRemaining = 0;
+    askChoice(game, player, 'You search the omen stack. Which card do you take?', search.map(id => ({ id, label: cardName(id) })), { kind: 'omen_search', tileId: tile.tileId });
+    return true;
+  }
+  const found = picked || search[0];
+  if (found) {
+    const rest = shuffle(game.decks.omen.filter(id => id !== found));
+    game.decks.omen = [found, ...rest];
+    addLog(game, `${player.name} searches the omen stack.`);
+  }
   tile.cardDrawn      = true;
   game.movesRemaining = 0;
   const cardType = tile.tileDef.cardType;
@@ -787,15 +809,15 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
   // The chart: the omen, and the room it was found in (even if the explorer has moved since)
   const roomName = (game.hauntDue?.room || '').replace(/[\u2018\u2019]/g, "'");
   const scenarioNum = HAUNT_DATA.lookupTable?.[roomName]?.[game.lastOmenCard] || 1;
-  const scenario    = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
+  const info        = HAUNT_DATA.haunts.find(h => h.scenario === scenarioNum) || HAUNT_DATA.haunts[0];
   game.hauntScenario = scenarioNum;
-  game.hauntTitle    = scenario.title;
+  game.hauntTitle    = info.title;
   game.hauntRevealerId = triggeringPlayer.id;
 
-  const traitor = determineTraitor(game, triggeringPlayer, scenario.traitorDefinition);
-  game.hiddenTraitor = /hidden/i.test(scenario.traitorDefinition);
+  const traitor = determineTraitor(game, triggeringPlayer, info.traitorDefinition);
+  game.hiddenTraitor = /hidden/i.test(info.traitorDefinition);
   if (traitor) traitor.isTraitor = true;
-  addLog(game, `🩸 Haunt #${scenarioNum}: "${scenario.title}" — ${game.hiddenTraitor ? 'one of you is secretly the traitor'
+  addLog(game, `🩸 Haunt #${scenarioNum}: "${info.title}" — ${game.hiddenTraitor ? 'one of you is secretly the traitor'
     : traitor ? `${traitor.name} is the traitor` : 'there is no traitor'}.`);
   // A new traitor shakes off Webs and Debris (rulebook p.17). Not a hidden one: it would give them away.
   if (traitor && !game.hiddenTraitor) stuckKinds(traitor).forEach(kind => {
@@ -803,13 +825,18 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
     addLog(game, `${traitor.name} is no longer ${STUCK[kind].text}.`);
   });
 
+  game.hauntFloor = (Object.values(game.board).flatMap(f => Object.values(f)).find(t => t.tileDef.name === game.hauntDue?.room) || tileAt(game, triggeringPlayer.position)).floor;
+  game.scenarioOn = !!SCENARIOS[scenarioNum];
+  scenario(game)?.setup(game, traitor);
+
   // Kept on the server, sent one by one (sendSecret). With a hidden traitor, everyone reads the same pages.
   game.secrets = {};
   for (const p of game.players) {
     const role = p.isTraitor ? 'traitor' : 'hero', tome = p.isTraitor && !game.hiddenTraitor;
-    game.secrets[p.id] = { role, scenarioNum, scenarioTitle: scenario.title,
-      winCondition: (tome ? scenario.traitor : scenario.heroes).winCondition,
-      instructions: tome ? "Read your Traitor's Tome for full instructions." : 'Read Secrets of Survival for full instructions.' };
+    const guide = scenario(game)?.guide[tome ? 'traitor' : 'hero'];
+    game.secrets[p.id] = { role, scenarioNum, scenarioTitle: info.title,
+      winCondition: guide?.goal || (tome ? info.traitor : info.heroes).winCondition,
+      instructions: guide ? guide.text.join('<br><br>') : tome ? "Read your Traitor's Tome for full instructions." : 'Read Secrets of Survival for full instructions.' };
   }
 
   // The first turn goes to the left of the traitor, or of the haunt revealer if nobody is openly the traitor
@@ -817,7 +844,7 @@ function performHauntRoll(game, triggeringPlayer, { rolls, total, label, diceLis
   return { haunted: true, first: seatsFrom(game, from)[1] };
 }
 function sendSecret(game, player) {
-  const secret = game.hauntTriggered && game.secrets?.[player.id];
+  const secret = game.hauntTriggered && !game.ending && game.secrets?.[player.id];
   if (secret) io.sockets.sockets.get(player.socketId)?.emit('game:secret', secret);
 }
 
@@ -880,7 +907,8 @@ function recordRoll(game, title, entries, showAll = false) {
 function heldCardDefs(game) {
   const defs = {};
   const lying = Object.values(game.board).flatMap(f => Object.values(f)).map(t => t.droppedItems || []);
-  for (const ids of [...game.players.map(p => p.items), ...lying]) {
+  const held  = [...game.players, ...(game.monsters || [])].map(p => p.items || []);
+  for (const ids of [...held, ...lying, (game.companions || []).map(c => c.id)]) {
     for (const id of ids) {
       if (defs[id]) continue;
       const c = CARD_DATA.items.find(x => x.id === id) || CARD_DATA.omens.find(x => x.id === id);
@@ -1032,7 +1060,7 @@ function publicState(game) {
     startedStuck:       !!game.startedStuck,
     cardDefs:           heldCardDefs(game),
     pendingCard:        game.pendingCard,
-    pendingDamage:      game.pendingDamage,
+    pendingDamage:      game.pendingDamage && { ...game.pendingDamage, only: damageOnly(game) },
     pendingBiteAttack:  game.pendingBiteAttack,
     pendingEventRoll:   game.pendingEventRoll
       ? { type: game.pendingEventRoll.type, playerId: game.pendingEventRoll.playerId,
@@ -1056,7 +1084,9 @@ function publicState(game) {
     hauntScenario:  game.hauntScenario,
     hauntTitle:     game.hauntTitle || null,
     hiddenTraitor:  !!game.hiddenTraitor,
-    monsters:       (game.monsters || []).map(({ id, kind, name, stats, position, stunned }) => ({ id, kind, name, stats, position, stunned })),
+    monsters:       (game.monsters || []).map(({ id, kind, name, stats, position, stunned, items }) => ({ id, kind, name, stats, position, stunned, items: items || [] })),
+    hauntTokens:    [...(game.hauntTokens || []), ...(game.companions || []).map(c => ({ id: c.id, icon: COMPANIONS[c.id], name: cardName(c.id), tileId: c.tileId }))],
+    ending:         game.ending || null,
     monsterTurn:    monsterTurnView(game) || null,
     omenCount:      game.omenCount,
     board:          game.board,
@@ -1078,6 +1108,7 @@ function publicState(game) {
       barrierSide:   p.barrierSide || null,
       pickUps:       pickUps(game, p),
       attacks:       attackOptions(game, p),
+      hauntActions:  hauntActions(game, p),
       leaveCost:     leaveCost(game, p),
       canLeave:      p.id === game.activePlayerId && game.movesRemaining !== null && !leaveError(game, p),
       itemHandling:  Object.fromEntries(p.items.map(id => [id, itemHandling(game, p, id)])),
@@ -1087,7 +1118,6 @@ function publicState(game) {
                        total: heldTotal(p.heldRoll), items: rerollItems(game, p) } : null,
       itemUse:       Object.fromEntries(p.items.map(id => [id, itemUse(game, p, id)]).filter(([, use]) => use)),
     })),
-    monsters: game.monsters,
     log: game.log.slice(-30),
     tileStackRemaining: game.decks?.tiles?.length ?? 0,
   };
@@ -1120,6 +1150,8 @@ const busy = (game) => !!(game.pendingCard || game.pendingSequence || game.pendi
 
 function broadcastState(game) {
   settleDeaths(game);
+  checkCompanions(game);
+  if (inPlay(game)) scenario(game)?.check?.(game);
   checkBarrierSides(game);
   checkMusicBox(game);
  io.to(game.code).emit('game:state', publicState(game));
@@ -1403,7 +1435,7 @@ function baseItemUse(game, player, itemId) {
   return targets.length ? { label, error: null, targets } : { label, error: heal.none };
 }
 const inRoom = (game, tile) => game.players.filter(p => p.status === 'alive' && tileAt(game, p.position) === tile);
-const blastable = (game, tile) => (game.monsters || []).filter(m => m.stats.might && m.stats.speed && tileAt(game, m.position) === tile);
+const blastable = (game, tile) => (game.monsters || []).filter(m => m.stats.might && m.stats.speed && !m.immune?.includes('speed') && tileAt(game, m.position) === tile);
 const canSteal = (id) => id !== 'armor' && (canDrop(id) || id === 'blood_dagger');
 // Why this item can't be handed over or put down now, whoever does it
 const handError = (game, itemId) => !canDrop(itemId) ? "This card can't be dropped or traded."
@@ -1478,6 +1510,8 @@ const CHOICE_ACTIONS = {
     player.barrierSide = side;
     addLog(game, `${player.name} is on the ${side} side of the ${tileAt(game, player.position).tileDef.name}.`);
   },
+  haunt: (game, player, a, choice) => scenario(game).chosen(game, player, a, choice),
+  omen_search: (game, player, a, id) => triggerRoomCard(game, player, findTileObj(game, a.tileId), id),
   monster_side: (game, player, a, side) => {
     const m = game.monsters.find(q => q.id === a.monsterId);
     m.barrierSide = side;
@@ -1578,13 +1612,53 @@ function darkDice(game, player, total) {
   return 'All traits drop to their lowest value. The Dark Dice are gone.';
 }
 
+// ── Haunt scenarios ──────────────────────────────────────────────────────────
+// Each haunt that is built has a file in server/haunts/ with its setup, both sides' instructions, actions and
+// win checks. Everything it remembers goes in `game`, so it is saved. `scenario(game)` is undefined for the rest.
+const inDeck = (game, id) => game.decks.omen.includes(id);
+// (Nor for a game saved in that haunt before its file existed: `scenarioOn` is set with its setup.)
+const scenario = (game) => game.scenarioOn ? SCENARIOS[game.hauntScenario] : undefined;
+const hauntActions = (game, player) => player.status !== 'alive' || useError(game, player) || stuckError(player) ? [] : scenario(game)?.actions?.(game, player) || [];
+function endGame(game, side, text) {
+  game.phase  = 'over';
+  game.ending = { side, title: side === 'heroes' ? 'The heroes win!' : 'The traitor wins!', text };
+  for (const key of ['activePlayerId', 'movesRemaining', 'monsterTurn', 'pendingCard', 'pendingDamage', 'pendingSequence', 'pendingEventRoll', 'pendingChoice', 'pendingItemDiscard', 'pendingBiteAttack']) game[key] = null;
+  game.damageQueue = []; game.promptQueue = [];
+  game.players.forEach(p => { p.heldRoll = null; });
+  addLog(game, `🏁 ${game.ending.title} ${text}`);
+  saveGame(game);
+}
+
+// Companions without anyone: whoever enters their room next takes them along. `near` are those who were
+// already there when the companion was left behind.
+const COMPANIONS = { omen_girl: '👧', omen_dog: '🐕', omen_madman: '🧔' };
+function placeCompanion(game, id, tile) {
+  (game.companions = game.companions || []).push({ id, tileId: tile.tileId, near: game.players.filter(p => tileAt(game, p.position) === tile).map(p => p.id) });
+}
+function checkCompanions(game) {
+  if (!inPlay(game)) return;
+  for (const c of [...(game.companions || [])]) {
+    const here  = (who) => tileAt(game, who.position)?.tileId === c.tileId;
+    const taker = game.players.find(p => p.status === 'alive' && here(p) && !c.near.includes(p.id))
+      || (game.monsterTurn && awake(game).find(m => m.custody?.includes(c.id) && here(m)));
+    c.near = c.near.filter(id => here(game.players.find(p => p.id === id)));
+    if (!taker) continue;
+    game.companions.splice(game.companions.indexOf(c), 1);
+    gainItem(game, taker, c.id);
+    addLog(game, `${taker.name} finds the ${cardName(c.id)} and takes them along.`);
+    saveGame(game);
+  }
+}
+
 // ── Monsters ─────────────────────────────────────────────────────────────────
 // { id, kind, name, isMonster, stats: { speed, might, … } (only the traits it has), attack: the trait it
 // attacks with, position, stunned }. A haunt puts them in with addMonster. They have their own turn after
 // the traitor's seat, even if the traitor is dead. The server makes their rolls: no explorer's items count.
-function addMonster(game, { kind, name, stats, position, attack = 'might' }) {
+// Optional, when a haunt says so: items (it can carry them), custody (companions it can take), immune (traits
+// it can't be attacked with), damageOrder, mustAttack, passageOn (a movement roll this low: go to any room).
+function addMonster(game, { kind, name, stats, position, attack = 'might', ...more }) {
   game.monsters = game.monsters || [];
-  const monster = { id: `m${game.monsters.length + 1}`, kind, name, isMonster: true, stats, attack, position: { ...position }, stunned: false };
+  const monster = { id: `m${game.monsters.length + 1}`, kind, name, isMonster: true, stats, attack, position: { ...position }, stunned: false, ...more };
   game.monsters.push(monster);
   return monster;
 }
@@ -1596,7 +1670,12 @@ function monsterRoll(monster, stat) {
 }
 function stun(game, monster) {
   monster.stunned = true;   // it wakes at the end of its next turn
-  return `${monster.name} is stunned and misses its next turn.`;
+  const drops = (monster.items || []).filter(id => !COMPANIONS[id]), tile = tileAt(game, monster.position);
+  if (drops.length) {
+    monster.items = monster.items.filter(id => COMPANIONS[id]);
+    tile.droppedItems = [...(tile.droppedItems || []), ...drops];
+  }
+  return `${monster.name} is stunned and misses its next turn.${drops.length ? ` It drops: ${drops.map(cardName).join(', ')}.` : ''}`;
 }
 // Who moves the monsters: the traitor, or the haunt revealer if nobody is openly the traitor
 const monsterController = (game) => (!game.hiddenTraitor && game.players.find(p => p.isTraitor)) || game.players.find(p => p.id === game.hauntRevealerId);
@@ -1631,18 +1710,26 @@ function monsterSteps(game, monster) {
   if (tile.tileId === 'collapsed_room' && !game.belowCollapsed) rooms.push(...Object.values(game.board.basement));
   return [...new Set(rooms.filter(Boolean))];
 }
+const monsterPassages = (game, m) => m.passageOn === undefined || game.monsterTurn.rolls[m.id] > m.passageOn || game.monsterTurn.moved.includes(m.id) ? []
+  : ALL_FLOORS.flatMap(f => Object.values(game.board[f])).filter(t => t !== tileAt(game, m.position) && !monsterSteps(game, m).includes(t));
+const monsterPickUps = (game, m) => m.items && !m.stunned ? (tileAt(game, m.position).droppedItems || []).filter(id => !actError(game, id)) : [];
+// Why the monsters' turn can't end yet
+function monsterMust(game) {
+  const m = awake(game).find(q => q.mustAttack && q.id in game.monsterTurn.moves && !game.monsterTurn.attacked.includes(q.id) && monsterTargets(game, q).length);
+  return m ? `${m.name} must attack an explorer in its room first.` : null;
+}
 const monsterTargets = (game, monster) => game.players.filter(p => p.status === 'alive' && p.stats[monster.attack] && areOpponents(game, monster, p) && sameRoom(monster, p));
 function startMonsterTurn(game) {
-  const ready = awake(game), moves = {};
+  const ready = awake(game), moves = {}, rolled = {};
   const entries = [...new Set(ready.map(m => m.kind))].map(kind => {   // one roll for each kind
     const group = ready.filter(m => m.kind === kind), { rolls, total, label } = monsterRoll(group[0], 'speed');
     const n = Math.max(1, total);
-    group.forEach(m => { moves[m.id] = n; m.barrierSide = null; });
+    group.forEach(m => { moves[m.id] = n; rolled[m.id] = total; m.barrierSide = null; });
     addLog(game, `${kind}: ${total} (${rolls.join(', ')}) for movement.`);
     return { playerId: null, name: kind, label, rolls, total, outcome: `${group.length > 1 ? 'Each can' : 'Can'} move ${n} room${n === 1 ? '' : 's'}.` };
   });
   recordRoll(game, "The monsters' turn", entries, true);
-  game.monsterTurn = { controllerId: monsterController(game).id, moves, moved: [], attacked: [], done: [], activeId: null,
+  game.monsterTurn = { controllerId: monsterController(game).id, moves, rolls: rolled, moved: [], attacked: [], done: [], activeId: null,
     asleep: game.monsters.filter(m => m.stunned).map(m => m.id) };
   addLog(game, `It is the monsters' turn. ${monsterController(game).name} moves them.`);
 }
@@ -1664,10 +1751,13 @@ function monsterError(game, monster) {
 }
 function monsterTurnView(game) {
   const mt = game.monsterTurn;
-  return mt && { controllerId: mt.controllerId, activeId: mt.activeId, monsters: game.monsters.filter(m => m.id in mt.moves).map(m => {
+  return mt && { controllerId: mt.controllerId, must: monsterMust(game), activeId: mt.activeId, monsters: game.monsters.filter(m => m.id in mt.moves).map(m => {
     const error = monsterError(game, m), cost = leaveCost(game, m);
+    const room = (t) => ({ id: t.tileId, name: t.tileDef.name, floor: t.floor });
     return { id: m.id, name: m.name, left: mt.moves[m.id], cost, done: m.stunned || mt.done.includes(m.id),
-      steps:   error || !canPay(mt.moves[m.id], cost, mt.moved.includes(m.id)) ? [] : monsterSteps(game, m).map(t => ({ id: t.tileId, name: t.tileDef.name, floor: t.floor })),
+      steps:   error || !canPay(mt.moves[m.id], cost, mt.moved.includes(m.id)) ? [] : monsterSteps(game, m).map(room),
+      passages: error ? [] : monsterPassages(game, m).map(room),
+      pickUps: error ? [] : monsterPickUps(game, m),
       targets: error || mt.attacked.includes(m.id) ? [] : monsterTargets(game, m).map(p => ({ id: p.id, name: p.name, detail: `${capWord(m.attack)}, ${diceText(Math.min(MAX_DICE, m.stats[m.attack]))}` })) };
   }) };
 }
@@ -1717,12 +1807,14 @@ function attackOptions(game, player) {
   const ways  = [[null, { stat: 'might', add: 0 }], ...Object.entries(WEAPONS).filter(([id]) =>
     player.items.includes(id) && !actError(game, id) && !game.itemsUsed?.includes(id))];
   const sight = roomsInSight(game, tileAt(game, player.position));
-  const foes  = [...game.players.filter(p => p.status === 'alive'), ...awake(game)].filter(f => areOpponents(game, player, f));
+  const foes  = [...game.players.filter(p => p.status === 'alive'), ...(game.monsters || [])].filter(f => areOpponents(game, player, f));
   return foes.flatMap(foe => {
     const near = sameRoom(player, foe), far = !near && sight.includes(tileAt(game, foe.position));
-    return ways.filter(([, w]) => (near || (far && w.distance)) && foe.stats[w.stat]).map(([weapon, w]) => {
+    // A stunned monster can only be attacked to do more than stun it
+    const extra = near ? Object.entries(scenario(game)?.attackWays?.(game, player, foe) || {}) : [];
+    return [...(foe.stunned ? [] : ways), ...extra].filter(([, w]) => (near || (far && w.distance)) && foe.stats[w.stat] && !foe.immune?.includes(w.stat)).map(([weapon, w]) => {
       const { dice, note } = combatDice(player, w.stat, weaponMods(weapon));
-      return { targetId: foe.id, weapon, label: weapon ? cardName(weapon) : 'Bare hands',
+      return { targetId: foe.id, weapon, label: w.label || (weapon ? cardName(weapon) : 'Bare hands'),
         detail: [`${capWord(w.stat)}, ${diceText(dice, note)}`, w.cost, far && `from here, in the ${tileAt(game, foe.position).tileDef.name}`].filter(Boolean).join('; ') };
     });
   });
@@ -1733,21 +1825,23 @@ const weaponMods = (weapon) => WEAPONS[weapon]?.add ? [{ label: cardName(weapon)
 function compareAttack(game, seq) {
   const atk = fighter(game, seq.attackerId), def = fighter(game, seq.defenderId);
   const lead = seq.attackRoll.total - seq.defendRoll.total;
-  if (atk.isMonster || def.isMonster) return finishAttack(game, seq);   // nobody steals
-  const hurt = lead - (def.items.includes('armor') ? 1 : 0);
-  const loot = seq.damageType === 'physical' && !seq.distance && hurt >= 2 ? def.items.filter(canSteal) : [];
+  const hurt = lead - (def.items?.includes('armor') ? 1 : 0);
+  // The handbook lets a monster take something for winning by 2, whatever the damage would be
+  const wins = seq.damageType === 'physical' && !seq.distance && (atk.isMonster ? lead : hurt) >= 2;
+  const loot = wins && atk.items ? (def.items || []).filter(id => canSteal(id) || atk.custody?.includes(id)) : [];
   if (!loot.length) return finishAttack(game, seq);
   seq.step     = 'steal';
-  seq.playerId = atk.id;
-  seq.options  = [{ id: 'damage', label: `Deal ${hurt} damage` }, ...loot.map(id => ({ id, label: `Steal the ${cardName(id)}` }))];
+  seq.playerId = atk.isMonster ? game.monsterTurn.controllerId : atk.id;
+  seq.options  = [{ id: 'damage', label: def.isMonster ? `Stun ${def.name}` : `Deal ${hurt} damage` }, ...loot.map(id => ({ id, label: `${COMPANIONS[id] ? 'Take' : 'Steal'} the ${cardName(id)}` }))];
 }
 function finishAttack(game, seq, stolen = null) {
   const atk = fighter(game, seq.attackerId), def = fighter(game, seq.defenderId);
   const lead = seq.attackRoll.total - seq.defendRoll.total;
   game.pendingSequence = null;
   const hit = (who, amount) => {
-    if (who.isMonster) return stun(game, who);
-    const dmg = dealDamage(game, who, seq.damageType, amount);
+    if (who.isMonster) return seq.spell ? scenario(game).spellWon(game, atk) : stun(game, who);
+    if (who === atk && def.stunned) return `${atk.name} isn't hurt, because ${def.name} is stunned.`;
+    const dmg = dealDamage(game, who, seq.damageType, amount, who === def && atk.damageOrder ? { order: atk.damageOrder } : {});
     return `${who.name} ${dmg ? `takes ${dmg} ${seq.damageType} damage` : 'takes no damage'}${dmg < amount ? ' (Armor absorbs 1)' : ''}.`;
   };
   let outcome;
@@ -1756,7 +1850,7 @@ function finishAttack(game, seq, stolen = null) {
     actItem(game, stolen, 'stole');
     loseItem(game, def, stolen);
     gainItem(game, atk, stolen);
-    if (stolen === 'blood_dagger') damageDie(game, def, 'physical', 2);
+    if (stolen === 'blood_dagger' && !def.isMonster) damageDie(game, def, 'physical', 2);
   } else if (!lead)          outcome = 'A tie, so nobody is hurt.';
   else if (lead > 0)         outcome = `${atk.name} wins by ${lead}. ${hit(def, lead)}`;
   else if (seq.distance)     outcome = `${def.name} wins, but ${atk.name} is too far away to be hurt.`;
@@ -1837,6 +1931,7 @@ function turnMask(game, player, on) {
 // Every card that changes hands goes through these two
 function gainItem(game, player, itemId) {
   player.items.push(itemId);
+  if (player.isMonster) return;   // cards don't change a monster's traits
   const traits = TRAITS_WITH_ITEM[itemId];
   if (traits) changeTraits(game, player, traits.gain, 1, cardName(itemId), itemId);
   const trio = !player.trio && TRIO.every(id => player.items.includes(id));
@@ -1848,6 +1943,7 @@ function gainItem(game, player, itemId) {
 }
 function loseItem(game, player, itemId) {
   player.items.splice(player.items.indexOf(itemId), 1);
+  if (player.isMonster) return;
   const traits = TRAITS_WITH_ITEM[itemId];
   if (traits) changeTraits(game, player, traits.lose || traits.gain, -1, `lost the ${cardName(itemId)}`, itemId);
   if (itemId === 'omen_mask' && player.maskOn) turnMask(game, player, false);
@@ -3007,6 +3103,20 @@ io.on('connection', (socket) => {
       return;
     }
 
+    // ── A roll the haunt asks for ────────────────────────────────────────
+    if (seq.type === 'haunt_step') {
+      const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
+      if (!roll) return pauseForReroll(game, player, 'game:advanceSequence', {}, callback);
+      const { rolls, total, label, tag, diceList } = roll;
+      game.pendingSequence = null;
+      const outcome = scenario(game).rolled(game, player, seq, total >= seq.target);
+      addLog(game, `${seq.title}: ${player.name} rolls ${capWord(seq.stat)}${tag} ${total} (${diceList}), needs ${seq.target}+. ${outcome}`);
+      recordRoll(game, seq.title, [{ playerId: player.id, name: player.name, label: `${label} — need ${seq.target}+`, rolls, total, outcome }], true);
+      touchGame(game); saveGame(game);
+      callback({ok:true, step:'done'});
+      return broadcastState(game);
+    }
+
     // ── Music Box: Sanity 4+ or your turn ends ───────────────────────────
     if (seq.type === 'music_box') {
       const roll = makeRoll(game, player, player.heldRoll || owedRoll(game, player));
@@ -3340,7 +3450,9 @@ io.on('connection', (socket) => {
     weapon = weapon || null;
     if (!attackOptions(game, player).some(o => o.targetId === targetId && o.weapon === weapon))
       return callback({ok:false,error:"You can't make that attack."});
-    const foe = fighter(game, targetId), stat = WEAPONS[weapon]?.stat || 'might';
+    const foe = fighter(game, targetId), stat = weapon === 'spell' ? 'sanity' : WEAPONS[weapon]?.stat || 'might';
+    const spell = !!scenario(game)?.isSpell?.(game, player, foe, stat);
+    if (weapon === 'spell') weapon = null;
     game.attacked = true;
     if (weapon) actItem(game, weapon, 'attacked with');
     addLog(game, `${player.name} attacks ${foe.name}${weapon ? ` with the ${cardName(weapon)}` : ''}!`);
@@ -3350,7 +3462,7 @@ io.on('connection', (socket) => {
     }
     game.pendingSequence = { type: 'attack', step: weapon === 'sacrificial_dagger' ? 'dagger_roll' : 'attacker_roll',
       playerId: player.id, attackerId: player.id, defenderId: foe.id, weapon, stat, mods: weaponMods(weapon),
-      damageType: stat === 'sanity' ? 'mental' : 'physical', distance: !sameTile(player, foe) };
+      damageType: stat === 'sanity' ? 'mental' : 'physical', distance: !sameTile(player, foe), spell };
     touchGame(game); saveGame(game);
     broadcastState(game);
     callback({ok:true});
@@ -3370,7 +3482,7 @@ io.on('connection', (socket) => {
     if (error) return callback({ok:false,error});
     const mt = game.monsterTurn, m = game.monsters.find(q => q.id === monsterId), no = monsterError(game, m);
     if (no) return callback({ok:false,error:no});
-    const dest = monsterSteps(game, m).find(t => t.tileId === tileId);
+    const dest = [...monsterSteps(game, m), ...monsterPassages(game, m)].find(t => t.tileId === tileId);
     if (!dest) return callback({ok:false,error:`${m.name} can't get there in one step.`});
     const cost = leaveCost(game, m);
     if (!canPay(mt.moves[m.id], cost, mt.moved.includes(m.id)))
@@ -3407,10 +3519,38 @@ io.on('connection', (socket) => {
     broadcastState(game);
     callback({ok:true});
   });
+  socket.on('game:monsterPickUp', ({ token, monsterId, itemId }, callback) => {
+    const { game, error } = monsterMaster(token);
+    if (error) return callback({ok:false,error});
+    const m = game.monsters.find(q => q.id === monsterId), no = monsterError(game, m);
+    if (no) return callback({ok:false,error:no});
+    if (!monsterPickUps(game, m).includes(itemId)) return callback({ok:false,error:`${m.name} can't pick that up.`});
+    useMonster(game, m);
+    const tile = tileAt(game, m.position);
+    tile.droppedItems.splice(tile.droppedItems.indexOf(itemId), 1);
+    actItem(game, itemId, 'picked up');
+    gainItem(game, m, itemId);
+    addLog(game, `${m.name} picks up the ${cardName(itemId)}.`);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
+  // ── What this haunt lets an explorer do ───────────────────────────────
+  socket.on('game:hauntAct', ({ token, actionId }, callback) => {
+    const found = getPlayerByToken(token);
+    if (!found) return callback({ok:false,error:'Player not found.'});
+    const { game, player } = found;
+    if (!hauntActions(game, player).some(a => a.id === actionId)) return callback({ok:false,error:useError(game, player) || stuckError(player) || "You can't do that now."});
+    scenario(game).act(game, player, actionId);
+    touchGame(game); saveGame(game);
+    broadcastState(game);
+    callback({ok:true});
+  });
   socket.on('game:endMonsterTurn', ({ token }, callback) => {
     const { game, error } = monsterMaster(token);
     if (error) return callback({ok:false,error});
     if (busy(game)) return callback({ok:false,error:'Finish the current step first.'});
+    if (monsterMust(game)) return callback({ok:false,error:monsterMust(game)});
     endMonsterTurn(game);
     touchGame(game); saveGame(game);
     broadcastState(game);
@@ -3942,6 +4082,7 @@ io.on('connection', (socket) => {
     const pd = game.pendingDamage;
     const statCat = ['speed','might'].includes(stat) ? 'physical' : 'mental';
     if (pd.type !== 'any' && pd.type !== statCat) return callback({ok:false,error:`Must take ${pd.type} damage.`});
+    if (damageOnly(game) && stat !== damageOnly(game)) return callback({ok:false,error:`This damage lowers ${capWord(damageOnly(game))}.`});
     const delta  = -Math.min(1, pd.remaining);
     const result = adjustStat(player, stat, delta, game.hauntTriggered);
     pd.remaining += delta;
@@ -4015,6 +4156,11 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+const SCENARIOS = {
+  1: require('./haunts/01-mummy')({ addLog, addMonster, askChoice, busy, cardName, tileAt, findTileObj, roomsNextTo, sameTile, sameRoom,
+    loseItem, gainItem, actItem, actError, handError, inDeck, placeCompanion, endGame, saveGame }),
+};
 
 loadSavedGames();
 server.listen(PORT, '0.0.0.0', () => {
